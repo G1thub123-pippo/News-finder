@@ -1,0 +1,42 @@
+name: Ricerca quotidiana
+
+on:
+  schedule:
+    - cron: "30 4 * * *"   # ogni mattina alle 5:30 ora italiana (6:30 con l'ora legale)
+  workflow_dispatch: {}
+
+permissions:
+  contents: write
+
+concurrency:
+  group: scan
+  cancel-in-progress: false
+
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: scanner/requirements.txt
+      - name: Modelli linguistici in cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/huggingface
+          key: hf-models-v1
+      - name: Installa il motore (gratuito, gira qui)
+        run: |
+          pip install --index-url https://download.pytorch.org/whl/cpu torch
+          pip install -r scanner/requirements.txt
+      - name: Cerca le novità
+        run: python scanner/scan.py
+      - name: Salva i risultati
+        run: |
+          git config user.name "news-finder-bot"
+          git config user.email "news-finder-bot@users.noreply.github.com"
+          git add docs/data
+          if git diff --cached --quiet; then echo "Nessuna novità"; else git commit -m "Novità del $(date +%F)" && git push; fi

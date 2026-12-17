@@ -1,0 +1,105 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>News finder</title>
+<meta name="description" content="Novità verificate ogni giorno, da tutto il mondo, sugli argomenti che ti stanno a cuore.">
+<meta name="theme-color" content="#1b2f7a">
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Figtree:wght@500;700;800&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+<div class="wrap">
+<div class="top"><a class="brand" href="#home">News<span>finder</span></a><div class="upd" id="upd">Caricamento…</div></div>
+<div id="hHome">
+<h1>I tuoi argomenti</h1>
+<p class="lede">Ogni mattina l'app cerca in tutto il mondo, tiene solo fonti autorevoli e ti mostra cosa c'è di nuovo. Tutto gratis, e quello che scrivi resta sul tuo telefono.</p>
+</div>
+<div id="hTopic" hidden>
+<a class="back" href="#home">← Tutti gli argomenti</a>
+<h1 id="tTitle"></h1>
+<div class="acts hb"><button type="button" class="btn pri" id="bSe2">Cerca novità adesso</button><button type="button" class="btn hbs" id="bSet">Impostazioni</button></div>
+<div class="stats" id="stats"></div>
+</div>
+</div>
+</header>
+
+<main>
+<div id="vHome" class="wrap"><div class="topics" id="topics"></div></div>
+
+<div id="vTopic" hidden>
+<div class="bar"><div class="wrap">
+<div class="views" role="group" aria-label="Sezione"><button type="button" data-v="news" aria-pressed="true">Notizie</button><button type="button" data-v="video" aria-pressed="false">Video</button><button type="button" data-v="arch" aria-pressed="false">Archivio</button><button type="button" data-v="set" aria-pressed="false">Impostazioni</button></div>
+</div><div class="wrap"><div class="busy" id="busy" role="status" hidden><span class="spin" aria-hidden="true"></span><span><strong id="bMsg"></strong><br><span class="note" id="bStep"></span></span><span class="secs" id="bSecs"></span></div><p class="note" id="aiState" aria-live="polite" style="margin:8px 0 0"></p></div><div class="wrap" id="filters" style="padding-bottom:10px;display:flex;gap:10px;flex-wrap:wrap">
+<div class="tabs" id="tabs" role="group" aria-label="Filtra per tipo"></div>
+<select id="country" aria-label="Paese"></select>
+<select id="sort" aria-label="Ordina"><option value="date">Più recenti</option><option value="rel">Più pertinenti per te</option><option value="unread">Non lette prima</option><option value="read">Lette prima</option></select>
+<input type="search" id="q" placeholder="Cerca nelle notizie" aria-label="Cerca nelle notizie">
+</div></div>
+
+<div class="wrap" id="vSet" hidden>
+<div class="setg">
+<section class="sbox">
+<h2>Parole chiave</h2>
+<p class="note">Le notizie che contengono le tue parole chiave salgono in cima. Tocca × per toglierne una.</p>
+<div class="kw" id="kw"></div>
+<label class="chk"><input type="checkbox" id="onlyKw"> Mostra solo le notizie con le mie parole chiave</label>
+</section>
+<section class="sbox">
+<h2>Contesto</h2>
+<p class="note">Scrivi chi è la persona, a che punto è e cosa spera di trovare. L'app capisce il significato, collega le notizie e le ordina per te. Il testo resta solo su questo telefono.</p>
+<textarea id="desc" rows="6" aria-label="Descrizione del contesto" placeholder="Esempio: lesione toracica completa da 3 anni, vivo in Lombardia. Vorrei tornare a stare in piedi; mi interessano esoscheletri da usare a casa e trial clinici in Italia."></textarea>
+<div class="acts"><button type="button" class="btn pri" id="bAn">Salva e capisci il contesto</button></div>
+<p class="note">La prima volta l'app scarica il suo motore di comprensione (circa 120 MB, meglio con il Wi-Fi). Poi resta sul telefono e funziona subito.</p>
+</section>
+<section class="sbox wide" id="ctxOut"></section>
+</div>
+</div>
+
+<div class="wrap grid2" id="vList">
+<div id="list" class="list" aria-live="polite"></div>
+<aside>
+<section>
+<h2>Come leggere il livello</h2>
+<div class="lvl">
+<div><span class="tag ev-a">Disponibile</span> approvato o già in uso.</div>
+<div><span class="tag ev-t">Trial aperto</span> studio che cerca partecipanti adesso.</div>
+<div><span class="tag ev-b">Studio sull'uomo</span> risultati su pazienti. Non ancora una cura.</div>
+<div><span class="tag ev-r">Revisione</span> riassume molti studi.</div>
+<div><span class="tag ev-c">Laboratorio</span> animali o tessuti, anni prima dei pazienti.</div>
+<div><span class="tag ev-n">Notizia</span> da una testata o un ente autorevole.</div>
+</div>
+</section>
+<section>
+<h2>Da dove arrivano</h2>
+<ul>
+<li>Articoli scientifici con revisione (PubMed, Europe PMC)</li>
+<li>Trial clinici aperti (ClinicalTrials.gov)</li>
+<li>Testate, agenzie, università, ospedali ed enti regolatori di un elenco verificato</li>
+<li>Video dei canali ufficiali di fondazioni e centri di ricerca</li>
+</ul>
+<p class="note">Blog, social e siti non verificati vengono scartati. Titoli e sintesi in inglese sono tradotti in automatico: in caso di dubbio fa fede la fonte originale.</p>
+</section>
+<section>
+<h2>Prima di decidere</h2>
+<p class="note">Le notizie non sostituiscono il parere medico. Porta la scheda al tuo medico. Le email mostrate sono quelle pubblicate dalle fonti stesse.</p>
+</section>
+</aside>
+</div>
+</div>
+</main>
+
+<div class="toast" id="toast" role="status" hidden><span id="tMsg"></span><button type="button" id="undo">Annulla</button></div>
+
+<footer><div class="wrap">
+<p>News finder è gratuito e open source. Letture, archivio, parole chiave e descrizioni restano su questo dispositivo.</p>
+<p id="fUpd"></p>
+</div></footer>
+<script type="module" src="app.js"></script>
+</body>
+</html>

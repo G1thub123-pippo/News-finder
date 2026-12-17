@@ -1,0 +1,47 @@
+[
+  {
+    "id": "lesione-spinale",
+    "name": "Lesione spinale",
+    "keywords": [
+      "lesione spinale",
+      "lesione midollare",
+      "spinal cord injury",
+      "paraplegia",
+      "tetraplegia",
+      "terapie sperimentali",
+      "esoscheletri",
+      "stimolazione midollare",
+      "cellule staminali"
+    ],
+    "profile": "Novità su cure, terapie sperimentali, trial clinici, stimolazione del midollo, esoscheletri, cellule staminali, farmaci e riabilitazione per persone con lesione del midollo spinale.",
+    "literature_query": "(\"spinal cord injury\" OR \"spinal cord injuries\" OR paraplegia OR tetraplegia OR quadriplegia) AND (therapy OR treatment OR trial OR exoskeleton OR stimulation OR neuromodulation OR \"stem cell\" OR regeneration OR rehabilitation OR \"brain-computer interface\")",
+    "trial_condition": "spinal cord injury",
+    "news_queries": {
+      "it": [
+        "lesione midollare",
+        "lesione spinale terapia",
+        "paraplegia ricerca",
+        "esoscheletro paraplegia"
+      ],
+      "en": [
+        "spinal cord injury treatment",
+        "spinal cord injury trial",
+        "paralysis spinal stimulation",
+        "exoskeleton spinal cord injury"
+      ]
+    },
+    "must_terms": [
+      "spinal",
+      "midoll",
+      "paraplegi",
+      "tetraplegi",
+      "quadriplegi",
+      "paralys",
+      "paralisi",
+      "paralizz",
+      "exoskeleton",
+      "esoschel",
+      "sci "
+    ]
+  }
+]
