@@ -75,7 +75,7 @@ aside ul{margin:0;padding-left:18px}
 .topic .kws{font-size:14px;color:var(--mute)}
 .topic.add{border-style:dashed;cursor:default}
 .topic form{display:grid;gap:8px}
-.topic input{font:16px Inter,sans-serif;min-height:44px;padding:0 12px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--ink)}
+.topic input,.topic select{font:16px Inter,sans-serif;min-height:44px;padding:0 12px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--ink)}
 .vids{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:16px}
 .vid{background:var(--card);border:1px solid var(--line);border-radius:14px;overflow:hidden;display:flex;flex-direction:column}
 .thumb{aspect-ratio:16/9;background:var(--band);display:grid;place-items:center;color:#fff;position:relative}

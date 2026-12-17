@@ -373,8 +373,10 @@ def unpack(s):
     return v / (np.linalg.norm(v) or 1)
 
 
-def meaning(it):
+def meaning(it, medical=True):
     k, ev = it.get("kind"), it.get("ev")
+    if not medical:
+        return "Notizia da una fonte autorevole. Apri il sito per leggere tutti i dettagli."
     if k == "trial":
         where = f" Centri in Italia: {len([c for c in it.get('centres', []) if 'Italia' in c])}." if "Italia" in it.get("countries", []) else ""
         return ("È uno studio clinico che sta cercando partecipanti. Leggi i criteri di inclusione nella scheda e parlane con il tuo medico: "
@@ -390,7 +392,7 @@ def meaning(it):
     return "Notizia da una fonte giornalistica o istituzionale autorevole. Apri il sito per i dettagli e verifica sempre con il tuo medico."
 
 
-def enrich(items, videos):
+def enrich(items, videos, medical=True):
     """Traduce in italiano, scrive 'cosa significa', calcola i vettori di significato e i collegamenti."""
     todo = [i for i in items if "title" not in i]
     en = [i for i in todo if i.get("lang") == "en"]
@@ -403,7 +405,7 @@ def enrich(items, videos):
     for i in todo:
         i.setdefault("title", i["title_orig"])
         i.setdefault("sum", i.get("sum_orig", ""))
-        i.setdefault("you", meaning(i))
+        i.setdefault("you", meaning(i, medical))
     vt = [v for v in videos if "title" not in v]
     for v, t in zip(vt, translate([v["title_orig"] for v in vt])):
         v["title"] = t
@@ -425,6 +427,14 @@ def enrich(items, videos):
 
 # ---------------------------------------------------------------- main
 
+def topic_sources(t):
+    """Quali fonti usare per l'argomento. Senza indicazioni: notizie e video sempre,
+    articoli scientifici e trial solo se l'argomento ha i campi per cercarli."""
+    s = t.get("sources", {})
+    return {"notizie": s.get("notizie", True), "video": s.get("video", True),
+            "studi": s.get("studi", bool(t.get("literature_query"))), "trial": s.get("trial", bool(t.get("trial_condition")))}
+
+
 def main():
     topics = json.load(open(os.path.join(ROOT, "config", "topics.json")))
     src = json.load(open(os.path.join(ROOT, "config", "sources.json")))
@@ -437,7 +447,10 @@ def main():
         videos = {v["id"]: v for v in old.get("videos", [])}
         lit_since = (TODAY - dt.timedelta(days=45 if items else 120)).isoformat()
         report = {}
+        on = topic_sources(t)
         for name, fn in (("studi", lambda: europepmc(t, lit_since)), ("trial", lambda: ctgov(t)), ("notizie", lambda: gnews(t, src))):
+            if not on[name]:
+                continue
             try:
                 found = fn()
             except Exception as e:  # noqa: BLE001
@@ -451,7 +464,7 @@ def main():
                 items[f["id"]] = f
             report[name] = len(new)
         try:
-            for v in youtube(t, src):
+            for v in (youtube(t, src) if on["video"] else []):
                 videos.setdefault(v["id"], v)
         except Exception as e:  # noqa: BLE001
             log("video non riusciti:", e)
@@ -461,23 +474,24 @@ def main():
         keep = sorted(keep[:MAX_ITEMS], key=lambda i: i.get("date") or "", reverse=True)
         vids = sorted(videos.values(), key=lambda v: v.get("date") or "", reverse=True)[:60]
         try:
-            enrich(keep, vids)
+            enrich(keep, vids, t.get("medical", True))
         except Exception as e:  # noqa: BLE001
             log("motore non disponibile, salvo senza traduzione/vettori:", repr(e))
             for i in keep:
                 i.setdefault("title", i.get("title_orig", ""))
                 i.setdefault("sum", i.get("sum_orig", ""))
-                i.setdefault("you", meaning(i))
+                i.setdefault("you", meaning(i, t.get("medical", True)))
             for v in vids:
                 v.setdefault("title", v.get("title_orig", ""))
                 v.setdefault("about", v.get("about_orig", ""))
-        doc = {"topic": {k: t[k] for k in ("id", "name", "keywords", "profile")}, "updated": dt.datetime.now(dt.timezone.utc).isoformat(timespec="minutes"),
+        doc = {"topic": {**{k: t.get(k) for k in ("id", "name", "keywords", "profile", "trial_condition")}, "medical": t.get("medical", True), "sources": on}, "updated": dt.datetime.now(dt.timezone.utc).isoformat(timespec="minutes"),
                "items": keep, "videos": vids}
         json.dump(doc, open(path, "w"), ensure_ascii=False, separators=(",", ":"))
         index.append({"id": t["id"], "name": t["name"], "keywords": t["keywords"], "count": len(keep), "videos": len(vids),
-                      "latest": keep[0]["date"] if keep else "", "updated": doc["updated"]})
+                      "latest": keep[0]["date"] if keep else "", "updated": doc["updated"], "sources": on, "medical": t.get("medical", True)})
         log(t["id"], "nuovi:", report, "totale:", len(keep), "video:", len(vids))
     json.dump(index, open(os.path.join(DATA, "index.json"), "w"), ensure_ascii=False, indent=1)
+    json.dump({"trusted_news_domains": src["trusted_news_domains"]}, open(os.path.join(DATA, "sources.json"), "w"), ensure_ascii=False)
 
 
 if __name__ == "__main__":

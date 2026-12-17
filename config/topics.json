@@ -42,6 +42,13 @@
       "exoskeleton",
       "esoschel",
       "sci "
-    ]
+    ],
+    "medical": true,
+    "sources": {
+      "notizie": true,
+      "video": true,
+      "studi": true,
+      "trial": true
+    }
   }
 ]

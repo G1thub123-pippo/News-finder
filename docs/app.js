@@ -30,8 +30,15 @@ const DOCS = {};
 let cur = null; // {meta, doc, st}
 let cat = "all", view = "news", country = "all", sort = "date", busy = false, lastUndo = null;
 
+const KIND = { studio: "studi", trial: "trial", notizia: "notizie" };
+const defaultSources = (meta) => meta?.sources ? { ...meta.sources } : { notizie: true, video: true, studi: !!meta?.medical, trial: !!meta?.medical };
+const COUNTRY = { Italy: "Italia", "United States": "Stati Uniti", "United Kingdom": "Regno Unito", France: "Francia", Germany: "Germania", Spain: "Spagna", Switzerland: "Svizzera", Japan: "Giappone", Canada: "Canada", Australia: "Australia", China: "Cina", India: "India" };
+let TRUSTED = null;
+const trusted = (d) => { d = (d || "").toLowerCase().replace(/^www\./, ""); return (TRUSTED || []).some((t) => d === t || d.endsWith("." + t)); };
+
 function tState(id, meta) {
   const st = (S.topics[id] ??= {});
+  st.src ??= defaultSources(meta);
   st.kw ??= [...(meta?.keywords || [])];
   st.desc ??= "";
   st.found ??= [];
@@ -168,7 +175,26 @@ async function liveSearch() {
   const known = new Set(allItems(cur.doc, st).map((i) => i.id));
   const out = [];
   const errors = [];
-  $("bStep").textContent = "Cerco tra gli articoli scientifici…";
+  if (st.src.notizie) {
+    $("bStep").textContent = "Cerco notizie da fonti autorevoli…";
+    try {
+      if (!TRUSTED) TRUSTED = (await (await fetch("data/sources.json")).json()).trusted_news_domains;
+      const gq = "(" + terms.filter((t) => t.length > 3).map((t) => `"${t.replace(/"/g, "")}"`).join(" OR ") + ") (sourcelang:italian OR sourcelang:english)";
+      const r = await fetch("https://api.gdeltproject.org/api/v2/doc/doc?" + new URLSearchParams({ query: gq, mode: "artlist", format: "json", maxrecords: "75", timespan: "1month", sort: "datedesc" }));
+      const j = await r.json();
+      for (const a of j.articles || []) {
+        if (!trusted(a.domain) || !okUrl(a.url)) continue;
+        const id = "news-" + a.title.toLowerCase().replace(/[^a-z0-9]+/g, "-").slice(0, 70);
+        if (known.has(id) || out.some((o) => o.id === id)) continue;
+        const d = /^(\d{4})(\d{2})(\d{2})/.exec(a.seendate || "");
+        const c = COUNTRY[a.sourcecountry] || a.sourcecountry || "";
+        out.push({ id, kind: "notizia", found: true, date: d ? `${d[1]}-${d[2]}-${d[3]}` : "", cat: catOf(a.title.toLowerCase()), ev: "n", country: c, countries: c ? [c] : [],
+          title: a.title, sum: "", lang: a.language === "Italian" ? "it" : "en", you: "Notizia da una fonte autorevole. Apri il sito per leggere tutti i dettagli.",
+          url: a.url, site: a.domain, orig: a.domain, people: [], refs: [], contacts: [], tags: [] });
+      }
+    } catch (e) { errors.push("notizie"); console.warn(e); }
+  }
+  if (st.src.studi) { $("bStep").textContent = "Cerco tra gli articoli scientifici…";
   try {
     const r = await fetch("https://www.ebi.ac.uk/europepmc/webservices/rest/search?" + new URLSearchParams({ query: q, format: "json", resultType: "core", pageSize: "25", sort: "FIRST_PDATE desc" }));
     const j = await r.json();
@@ -187,7 +213,8 @@ async function liveSearch() {
         people: [], refs: x.pmid ? [["Scheda PubMed", `https://pubmed.ncbi.nlm.nih.gov/${x.pmid}/`]] : [], contacts: [], tags: (x.keywordList?.keyword || []).slice(0, 8) });
     }
   } catch (e) { errors.push("articoli"); console.warn(e); }
-  $("bStep").textContent = "Cerco trial clinici aperti…";
+  }
+  if (st.src.trial) { $("bStep").textContent = "Cerco trial clinici aperti…";
   try {
     const cond = meta.trial_condition || terms[0];
     const r = await fetch("https://clinicaltrials.gov/api/v2/studies?" + new URLSearchParams({ "query.term": terms.slice(0, 4).join(" OR "), ...(meta.trial_condition ? { "query.cond": cond } : {}), "filter.overallStatus": "RECRUITING,NOT_YET_RECRUITING", sort: "LastUpdatePostDate:desc", pageSize: "15", format: "json" }));
@@ -204,6 +231,7 @@ async function liveSearch() {
         people: [], refs: [], contacts: (p.contactsLocationsModule?.centralContacts || []).filter((c) => c.email).map((c) => ["Contatto dello studio: " + (c.name || ""), c.email]), tags: [] });
     }
   } catch (e) { errors.push("trial"); console.warn(e); }
+  }
   return { out, errors };
 }
 function catOf(t) {
@@ -223,7 +251,7 @@ async function searchNow() {
     }
     rank(cur.doc, cur.st);
     save();
-    const msg = out.length ? (out.length === 1 ? "Trovata 1 nuova notizia" : `Trovate ${out.length} nuove notizie`) + ', segnate "Trovata ora".' : "Nessuna novità rispetto alla ricerca di stamattina.";
+    const msg = out.length ? (out.length === 1 ? 'Trovata 1 nuova notizia, segnata "Trovata ora".' : `Trovate ${out.length} nuove notizie, segnate "Trovata ora".`) : "Nessuna novità rispetto alla ricerca di stamattina.";
     setBusy(false, msg + (errors.length ? ` Alcune fonti non hanno risposto (${errors.join(", ")}).` : ""));
     render();
   } catch (e) {
@@ -247,7 +275,8 @@ async function loadDoc(id) {
   return DOCS[id];
 }
 const metaOf = (id) => INDEX.find((t) => t.id === id) || S.local.find((t) => t.id === id);
-const allItems = (doc, st) => (doc?.items || []).concat((st.found || []).filter((f) => !(doc?.items || []).some((i) => i.id === f.id)));
+const allItems = (doc, st) => (doc?.items || []).concat((st.found || []).filter((f) => !(doc?.items || []).some((i) => i.id === f.id)))
+  .filter((i) => st.src?.[KIND[i.kind] || "notizie"] !== false);
 const live = (doc, st) => allItems(doc, st).filter((i) => !S.del.includes(i.id) && !S.arch.includes(i.id));
 
 // ---------------------------------------------------------------- render
@@ -261,7 +290,7 @@ function home() {
 ${st.desc ? `<div class="note">${esc(st.desc.length > 140 ? st.desc.slice(0, 140) + "…" : st.desc)}</div>` : ""}
 <div class="kws">${esc(st.kw.join(" · ") || "Nessuna parola chiave")}</div>
 <div class="note">${t.latest ? "Ultima novità: " + fmt(t.latest) : t.server ? "" : "Premi Cerca novità adesso per trovare le prime notizie"}</div></a>`;
-  }).join("") + `<div class="topic add"><h2>Nuovo argomento</h2><form id="newT"><input id="ntName" placeholder="Nome, es. Sclerosi multipla" aria-label="Nome dell'argomento" required><textarea id="ntDesc" rows="3" placeholder="Descrivi la situazione e cosa cerchi" aria-label="Descrizione"></textarea><input id="ntKw" placeholder="Parole chiave separate da virgola (meglio anche in inglese)" aria-label="Parole chiave"><button class="btn pri" type="submit">Crea argomento</button></form>
+  }).join("") + `<div class="topic add"><h2>Nuovo argomento</h2><form id="newT"><input id="ntName" placeholder="Nome, es. Sclerosi multipla" aria-label="Nome dell'argomento" required><textarea id="ntDesc" rows="3" placeholder="Descrivi la situazione e cosa cerchi" aria-label="Descrizione"></textarea><input id="ntKw" placeholder="Parole chiave separate da virgola (meglio anche in inglese)" aria-label="Parole chiave"><select id="ntType" aria-label="Tipo di argomento"><option value="med">Salute e medicina: notizie, studi scientifici e trial</option><option value="gen">Altro tema: notizie e video</option></select><button class="btn pri" type="submit">Crea argomento</button></form>
 <p class="note">Un argomento tuo si aggiorna quando premi Cerca novità adesso. Per la ricerca automatica di ogni mattina chiedi a chi gestisce l'app di aggiungerlo.</p></div>`;
 }
 
@@ -274,9 +303,11 @@ function kw() {
 
 function stats() {
   const { doc, st } = cur, p = allItems(doc, st);
-  const vids = (doc?.videos || []).length;
+  const vids = st.src.video ? (doc?.videos || []).length : 0;
+  document.querySelector('.views [data-v="video"]').hidden = !st.src.video;
   $("stats").innerHTML = [[live(doc, st).filter((i) => !S.read.includes(i.id)).length, "notizie da leggere", "unread"], [vids, "video e podcast", "video"],
     [new Set(p.flatMap((i) => i.countries?.length ? i.countries : [i.country]).filter(Boolean)).size, "paesi", "country"], [p.filter((i) => S.arch.includes(i.id)).length, "in archivio", "arch"]]
+    .filter(([, , g]) => g !== "video" || st.src.video)
     .map(([n, l, g]) => `<button type="button" data-st="${g}"><strong>${n}</strong><span>${l} ›</span></button>`).join("");
 }
 
@@ -324,10 +355,10 @@ ${deep ? `<div class="deep">
 function list() {
   $("vSet").hidden = view !== "set"; $("vList").hidden = view === "set";
   $("filters").hidden = view === "video" || view === "set";
-  if (view === "set") { kw(); ctx(); $("desc").value = cur.st.desc || ""; return; }
+  if (view === "set") { kw(); ctx(); $("desc").value = cur.st.desc || ""; document.querySelectorAll("[data-src]").forEach((c) => { c.checked = cur.st.src[c.dataset.src] !== false; }); return; }
   const { doc, st } = cur;
   if (view === "video") {
-    const vids = (doc?.videos || []).slice().sort((a, b) => String(b.date).localeCompare(a.date));
+    const vids = (st.src.video ? doc?.videos || [] : []).slice().sort((a, b) => String(b.date).localeCompare(a.date));
     $("list").innerHTML = vids.length ? `<div class="vids">${vids.map((v) => `<a class="vid" href="${esc(v.url)}" target="_blank" rel="noopener" style="text-decoration:none;color:inherit">
 <div class="thumb">${okUrl(v.thumb) ? `<img src="${esc(v.thumb)}" alt="" loading="lazy">` : ""}<svg viewBox="0 0 56 56" aria-hidden="true"><circle cx="28" cy="28" r="27" fill="#ff5a36"/><path d="M23 18v20l16-10z" fill="#fff"/></svg><span>${esc(v.kind || "Video")}</span></div>
 <div class="b"><div class="meta">${esc(v.by)} · ${esc(v.when) || fmt(v.date)}</div><h3>${esc(v.title || v.title_orig)}</h3>${v.about ? `<p class="note" style="margin:0">${esc(v.about)}</p>` : ""}</div></a>`).join("")}</div><p class="note">I video si aprono sul sito che li pubblica.</p>`
@@ -368,6 +399,7 @@ async function route() {
   if (INDEX.some((t) => t.id === meta.id)) { try { doc = await loadDoc(meta.id); } catch { $("aiState").textContent = "Non riesco a caricare le notizie. Controlla la connessione."; } }
   cur = { meta: { ...meta, ...(doc?.topic || {}) }, doc, st };
   $("tTitle").textContent = meta.name;
+  $("asideMed").hidden = !(cur.meta.medical ?? (st.src.studi || st.src.trial));
   cat = "all"; country = "all"; view = "news";
   document.querySelectorAll(".views button").forEach((x) => x.setAttribute("aria-pressed", x.dataset.v === "news"));
   rank(doc, st);
@@ -376,7 +408,7 @@ async function route() {
 
 // ---------------------------------------------------------------- busy / toast
 let bt;
-const STEPS = { se: ["Cerco tra gli articoli scientifici", "Cerco trial clinici aperti", "Collego le notizie al tuo contesto"], an: ["Leggo la descrizione", "Collego le notizie al tuo contesto"] };
+const STEPS = { se: ["Avvio la ricerca"], an: ["Leggo la descrizione", "Collego le notizie al tuo contesto"] };
 const labels = {};
 function setBusy(b, msg, kind) {
   busy = b; clearInterval(bt);
@@ -407,6 +439,10 @@ $("tabs").addEventListener("click", (e) => { const b = e.target.closest("button"
 $("country").addEventListener("change", (e) => { country = e.target.value; list(); });
 $("sort").addEventListener("change", (e) => { sort = e.target.value; list(); });
 $("q").addEventListener("input", list);
+document.querySelectorAll("[data-src]").forEach((c) => c.addEventListener("change", () => {
+  cur.st.src[c.dataset.src] = c.checked; rank(cur.doc, cur.st); save(); stats(); filters();
+  $("asideMed").hidden = !(cur.meta.medical ?? (cur.st.src.studi || cur.st.src.trial));
+}));
 $("onlyKw").addEventListener("change", (e) => { cur.st.onlyKw = e.target.checked; save(); });
 $("desc").addEventListener("change", (e) => { cur.st.desc = e.target.value.trim(); save(); });
 $("kw").addEventListener("click", (e) => {
@@ -419,7 +455,8 @@ document.addEventListener("submit", (e) => {
   if (e.target.id === "newT") {
     const name = $("ntName").value.trim(); if (!name) return;
     let id = slug(name); while (metaOf(id)) id += "-2";
-    S.local.push({ id, name, keywords: $("ntKw").value.split(",").map((s) => s.trim()).filter(Boolean) });
+    const med = $("ntType").value === "med";
+    S.local.push({ id, name, medical: med, sources: { notizie: true, video: true, studi: med, trial: med }, keywords: $("ntKw").value.split(",").map((s) => s.trim()).filter(Boolean) });
     const st = tState(id, S.local.at(-1)); st.desc = $("ntDesc").value.trim(); save(); e.target.reset(); location.hash = id;
   }
   if (e.target.id === "kwF") { const v = $("kwIn").value.trim(); if (v && !cur.st.kw.includes(v)) { cur.st.kw.push(v); rank(cur.doc, cur.st); save(); kw(); $("kwIn").focus(); } }

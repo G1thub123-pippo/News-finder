@@ -51,6 +51,14 @@
 <label class="chk"><input type="checkbox" id="onlyKw"> Mostra solo le notizie con le mie parole chiave</label>
 </section>
 <section class="sbox">
+<h2>Fonti</h2>
+<p class="note">Scegli da dove prendere le novità per questo argomento. Per un tema non medico bastano di solito notizie e video.</p>
+<label class="chk"><input type="checkbox" id="src-notizie" data-src="notizie"> Notizie da testate ed enti autorevoli</label>
+<label class="chk"><input type="checkbox" id="src-video" data-src="video"> Video dai canali ufficiali</label>
+<label class="chk"><input type="checkbox" id="src-studi" data-src="studi"> Articoli scientifici (PubMed, Europe PMC)</label>
+<label class="chk"><input type="checkbox" id="src-trial" data-src="trial"> Trial clinici aperti (ClinicalTrials.gov)</label>
+</section>
+<section class="sbox">
 <h2>Contesto</h2>
 <p class="note">Scrivi chi è la persona, a che punto è e cosa spera di trovare. L'app capisce il significato, collega le notizie e le ordina per te. Il testo resta solo su questo telefono.</p>
 <textarea id="desc" rows="6" aria-label="Descrizione del contesto" placeholder="Esempio: lesione toracica completa da 3 anni, vivo in Lombardia. Vorrei tornare a stare in piedi; mi interessano esoscheletri da usare a casa e trial clinici in Italia."></textarea>
@@ -65,7 +73,7 @@
 <div id="list" class="list" aria-live="polite"></div>
 <aside>
 <section>
-<h2>Come leggere il livello</h2>
+<h2>Come leggere l'etichetta</h2>
 <div class="lvl">
 <div><span class="tag ev-a">Disponibile</span> approvato o già in uso.</div>
 <div><span class="tag ev-t">Trial aperto</span> studio che cerca partecipanti adesso.</div>
@@ -85,7 +93,7 @@
 </ul>
 <p class="note">Blog, social e siti non verificati vengono scartati. Titoli e sintesi in inglese sono tradotti in automatico: in caso di dubbio fa fede la fonte originale.</p>
 </section>
-<section>
+<section id="asideMed">
 <h2>Prima di decidere</h2>
 <p class="note">Le notizie non sostituiscono il parere medico. Porta la scheda al tuo medico. Le email mostrate sono quelle pubblicate dalle fonti stesse.</p>
 </section>
