@@ -1,0 +1,7 @@
+{
+  "appId": "it.newsfinder.app",
+  "appName": "News finder",
+  "webDir": "docs",
+  "android": { "allowMixedContent": false },
+  "plugins": { "CapacitorHttp": { "enabled": true } }
+}

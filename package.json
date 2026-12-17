@@ -1,0 +1,17 @@
+{
+  "name": "news-finder",
+  "version": "1.0.0",
+  "private": true,
+  "description": "News finder: novità verificate ogni giorno",
+  "scripts": {
+    "sync": "cap sync android"
+  },
+  "dependencies": {
+    "@capacitor/android": "8.3.7",
+    "@capacitor/browser": "8.0.5",
+    "@capacitor/core": "8.3.7"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "8.3.7"
+  }
+}

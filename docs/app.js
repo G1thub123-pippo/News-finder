@@ -6,6 +6,17 @@
 const TJS = "https://cdn.jsdelivr.net/npm/@huggingface/transformers@4.3.2";
 const MODEL = "Xenova/multilingual-e5-small";
 const KEY = "nf-app-v1";
+// Nell'app Android i dati aggiornati ogni mattina arrivano da qui; quelli dentro l'app servono se non c'è rete.
+const NATIVE = !!window.Capacitor?.isNativePlatform?.();
+const REMOTE = "https://raw.githubusercontent.com/Ergo-code1/news-finder/main/docs/data/";
+async function getData(name) {
+  if (NATIVE) {
+    try { const r = await fetch(REMOTE + name + "?t=" + Math.floor(Date.now() / 36e5)); if (r.ok) return await r.json(); } catch { /* senza rete: uso i dati inclusi */ }
+  }
+  const r = await fetch("data/" + name, { cache: "no-cache" });
+  if (!r.ok) throw new Error(name);
+  return r.json();
+}
 
 const CATS = [["all", "Tutte"], ["trial", "Trial aperti"], ["stim", "Stimolazione"], ["exo", "Esoscheletri e robot"], ["cell", "Cellule staminali"],
   ["drug", "Farmaci e biomateriali"], ["bci", "Interfacce cervello-computer"], ["riab", "Riabilitazione"], ["altro", "Altro"]];
@@ -178,7 +189,7 @@ async function liveSearch() {
   if (st.src.notizie) {
     $("bStep").textContent = "Cerco notizie da fonti autorevoli…";
     try {
-      if (!TRUSTED) TRUSTED = (await (await fetch("data/sources.json")).json()).trusted_news_domains;
+      if (!TRUSTED) TRUSTED = (await getData("sources.json")).trusted_news_domains;
       const gq = "(" + terms.filter((t) => t.length > 3).map((t) => `"${t.replace(/"/g, "")}"`).join(" OR ") + ") (sourcelang:italian OR sourcelang:english)";
       const r = await fetch("https://api.gdeltproject.org/api/v2/doc/doc?" + new URLSearchParams({ query: gq, mode: "artlist", format: "json", maxrecords: "75", timespan: "1month", sort: "datedesc" }));
       const j = await r.json();
@@ -262,7 +273,7 @@ async function searchNow() {
 
 // ---------------------------------------------------------------- data
 async function loadIndex() {
-  try { INDEX = await (await fetch("data/index.json", { cache: "no-cache" })).json(); } catch { INDEX = []; }
+  try { INDEX = await getData("index.json"); } catch { INDEX = []; }
   const last = INDEX.map((t) => t.updated).filter(Boolean).sort().pop();
   const when = last ? new Date(last).toLocaleString("it-IT", { day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" }) : "";
   $("upd").textContent = when ? "Ultima ricerca: " + when : "";
@@ -270,8 +281,7 @@ async function loadIndex() {
 }
 async function loadDoc(id) {
   if (DOCS[id]) return DOCS[id];
-  const r = await fetch(`data/${encodeURIComponent(id)}.json`, { cache: "no-cache" });
-  DOCS[id] = await r.json();
+  DOCS[id] = await getData(`${encodeURIComponent(id)}.json`);
   return DOCS[id];
 }
 const metaOf = (id) => INDEX.find((t) => t.id === id) || S.local.find((t) => t.id === id);
@@ -478,5 +488,11 @@ $("list").addEventListener("click", async (e) => {
   save(); render();
 });
 addEventListener("hashchange", route);
+// nell'app Android i link esterni si aprono nel browser del telefono
+if (NATIVE) document.addEventListener("click", (e) => {
+  const a = e.target.closest("a[href]"); if (!a) return;
+  const u = a.getAttribute("href");
+  if (/^https?:\/\//.test(u)) { e.preventDefault(); window.Capacitor.Plugins.Browser?.open({ url: u }).catch(() => { location.href = u; }); }
+}, true);
 
 (async () => { await loadIndex(); route(); })();
