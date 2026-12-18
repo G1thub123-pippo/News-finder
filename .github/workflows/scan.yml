@@ -42,4 +42,11 @@ jobs:
           git config user.name "news-finder-bot"
           git config user.email "news-finder-bot@users.noreply.github.com"
           git add docs/data
-          if git diff --cached --quiet; then echo "Nessuna novità"; else git commit -m "Novità del $(date +%F)" && git push; fi
+          if git diff --cached --quiet; then echo "Nessuna novità"; exit 0; fi
+          git commit -m "Novità del $(date +%F)"
+          # se nel frattempo è arrivato un aggiornamento dell'app, lo si integra e si riprova
+          for i in 1 2 3 4 5; do
+            git pull --rebase -X theirs origin main && git push && exit 0
+            sleep $((i * 10))
+          done
+          exit 1
