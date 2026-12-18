@@ -8,7 +8,7 @@ const MODEL = "Xenova/multilingual-e5-small";
 const KEY = "nf-app-v1";
 // Nell'app Android i dati aggiornati ogni mattina arrivano da qui; quelli dentro l'app servono se non c'è rete.
 const NATIVE = !!window.Capacitor?.isNativePlatform?.();
-const REMOTE = "https://raw.githubusercontent.com/Ergo-code1/news-finder/main/docs/data/";
+const REMOTE = "https://raw.githubusercontent.com/G1thub123-pippo/News-finder/main/docs/data/";
 async function getData(name) {
   if (NATIVE) {
     try { const r = await fetch(REMOTE + name + "?t=" + Math.floor(Date.now() / 36e5)); if (r.ok) return await r.json(); } catch { /* senza rete: uso i dati inclusi */ }
