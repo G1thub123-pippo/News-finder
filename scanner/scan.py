@@ -132,8 +132,10 @@ def must_match(topic, text):
 def europepmc(topic, since):
     q = f"({topic['literature_query']}) AND SRC:MED AND FIRST_PDATE:[{since} TO {TODAY}]"
     url = "https://www.ebi.ac.uk/europepmc/webservices/rest/search?" + urllib.parse.urlencode(
-        {"query": q, "format": "json", "resultType": "core", "pageSize": 60, "sort": "FIRST_PDATE desc"})
-    res = json.loads(get(url))["resultList"]["result"]
+        {"query": q, "format": "json", "resultType": "core", "pageSize": 100})
+    res = json.loads(get(url, tries=4))["resultList"]["result"]
+    res.sort(key=lambda r: r.get("firstPublicationDate", ""), reverse=True)
+    res = res[:60]
     out = []
     for r in res:
         title = clean(r.get("title", "")).rstrip(".")
@@ -241,7 +243,9 @@ def ctgov(topic):
             "status": "Recluta pazienti" if st.get("overallStatus") == "RECRUITING" else "Inizierà presto a reclutare",
             "tags": interventions[:6],
         })
-    return out
+    europe = {"Italia", "Svizzera", "Francia", "Germania", "Spagna", "Regno Unito", "Paesi Bassi", "Belgio", "Austria", "Svezia", "Danimarca", "Norvegia", "Finlandia", "Polonia", "Portogallo", "Grecia", "Irlanda", "Repubblica Ceca"}
+    out.sort(key=lambda x: ("Italia" in x["countries"], bool(europe & set(x["countries"])), x["date"]), reverse=True)
+    return out[:30]
 
 
 def trusted(domain, src):
@@ -330,8 +334,8 @@ _models = {}
 def translator():
     if "mt" not in _models:
         from transformers import MarianMTModel, MarianTokenizer
-        name = "Helsinki-NLP/opus-mt-en-it"
-        _models["mt"] = (MarianTokenizer.from_pretrained(name), MarianMTModel.from_pretrained(name))
+        name = "Helsinki-NLP/opus-mt-tc-big-en-it"
+        _models["mt"] = (MarianTokenizer.from_pretrained(name), MarianMTModel.from_pretrained(name, use_safetensors=True))
     return _models["mt"]
 
 
@@ -394,22 +398,33 @@ def meaning(it, medical=True):
 
 def enrich(items, videos, medical=True):
     """Traduce in italiano, scrive 'cosa significa', calcola i vettori di significato e i collegamenti."""
-    todo = [i for i in items if "title" not in i]
+    todo = [i for i in items if "title" not in i or i.get("untranslated")]
     en = [i for i in todo if i.get("lang") == "en"]
-    titles = translate([i["title_orig"] for i in en])
-    sums = translate([i["sum_orig"] for i in en if i.get("sum_orig")])
-    si = iter(sums)
-    for i, t in zip(en, titles):
-        i["title"] = t
-        i["sum"] = next(si) if i.get("sum_orig") else ""
+    try:
+        titles = translate([i["title_orig"] for i in en])
+        sums = translate([i["sum_orig"] for i in en if i.get("sum_orig")])
+        si = iter(sums)
+        for i, t in zip(en, titles):
+            i["title"] = t
+            i["sum"] = next(si) if i.get("sum_orig") else ""
+            i.pop("untranslated", None)
+    except Exception as e:  # noqa: BLE001
+        log("traduzione non riuscita, tengo i testi originali:", repr(e)[:300])
+        for i in en:
+            i["title"], i["sum"], i["untranslated"] = i["title_orig"], i.get("sum_orig", ""), True
     for i in todo:
         i.setdefault("title", i["title_orig"])
         i.setdefault("sum", i.get("sum_orig", ""))
         i.setdefault("you", meaning(i, medical))
-    vt = [v for v in videos if "title" not in v]
-    for v, t in zip(vt, translate([v["title_orig"] for v in vt])):
-        v["title"] = t
-        v["about"] = v.get("about_orig", "")
+    vt = [v for v in videos if "title" not in v or v.get("untranslated")]
+    try:
+        for v, t in zip(vt, translate([v["title_orig"] for v in vt])):
+            v["title"], v["about"] = t, v.get("about_orig", "")
+            v.pop("untranslated", None)
+    except Exception as e:  # noqa: BLE001
+        log("traduzione video non riuscita:", repr(e)[:200])
+        for v in vt:
+            v["title"], v["about"], v["untranslated"] = v["title_orig"], v.get("about_orig", ""), True
     if not USE_MODELS:
         return
     import numpy as np
@@ -478,10 +493,14 @@ def main():
         except Exception as e:  # noqa: BLE001
             log("motore non disponibile, salvo senza traduzione/vettori:", repr(e))
             for i in keep:
+                if "title" not in i and i.get("lang") == "en":
+                    i["untranslated"] = True
                 i.setdefault("title", i.get("title_orig", ""))
                 i.setdefault("sum", i.get("sum_orig", ""))
                 i.setdefault("you", meaning(i, t.get("medical", True)))
             for v in vids:
+                if "title" not in v:
+                    v["untranslated"] = True
                 v.setdefault("title", v.get("title_orig", ""))
                 v.setdefault("about", v.get("about_orig", ""))
         doc = {"topic": {**{k: t.get(k) for k in ("id", "name", "keywords", "profile", "trial_condition")}, "medical": t.get("medical", True), "sources": on}, "updated": dt.datetime.now(dt.timezone.utc).isoformat(timespec="minutes"),
