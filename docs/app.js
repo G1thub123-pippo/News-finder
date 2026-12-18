@@ -393,7 +393,7 @@ function ctx() {
   $("ctxOut").innerHTML = `<h2>Cosa ha capito l'app</h2>
 <p>Ho letto ${st.sents.length === 1 ? "la tua descrizione" : `${st.sents.length} frasi`} e le ho confrontate con ${c.total} notizie.</p>
 ${st.interp?.it.length ? `<strong>Cosa ho capito che cerchi</strong><div class="pills">${st.interp.it.map((x) => `<span>${esc(x)}</span>`).join("")}</div>` : ""}
-${st.interp?.en.length ? `<strong>Parole che userò per cercare nel mondo</strong> <span class="note">con "Cerca novità adesso"</span><div class="pills">${st.interp.en.map((x) => `<span>${esc(x)}</span>`).join("")}</div>` : st.interp?.it.length && !Lx.hasDict("it-en") ? `<p class="note">Per cercare questi concetti anche nelle fonti in inglese scarica il dizionario Italiano → Inglese qui sopra, poi premi di nuovo "Salva e capisci il contesto".</p>` : ""}
+${st.interp?.en.length ? `<strong>Parole che userò per cercare nel mondo</strong> <span class="note">con "Cerca novità adesso"</span><div class="pills">${st.interp.en.map((x) => `<span>${esc(x)}</span>`).join("")}</div>` : st.interp?.it.length && !Lx.hasDict("it-en") ? `<p class="note">Per cercare questi concetti anche nelle fonti in inglese scarica il dizionario Italiano → Inglese in Impostazioni (dalla pagina iniziale), poi premi di nuovo "Salva e capisci il contesto".</p>` : ""}
 <strong>Le tue richieste e quante notizie ci corrispondono</strong>
 <ul>${c.per.map((p) => `<li>«${esc(p.s)}»: <strong>${p.n}</strong> ${p.n === 1 ? "notizia molto vicina" : "notizie molto vicine"}</li>`).join("")}</ul>
 ${c.cats.length ? `<strong>I temi più vicini a te</strong><div class="pills">${c.cats.map(([k, n]) => `<span>${esc(CAT[k] || k)} (${n})</span>`).join("")}</div>` : ""}
@@ -435,7 +435,7 @@ ${deep ? `<div class="deep">
 function list() {
   $("vSet").hidden = view !== "set"; $("vList").hidden = view === "set";
   $("filters").hidden = view === "video" || view === "set";
-  if (view === "set") { kw(); ctx(); dicts(); $("desc").value = cur.st.desc || ""; document.querySelectorAll("[data-src]").forEach((c) => { c.checked = cur.st.src[c.dataset.src] !== false; }); return; }
+  if (view === "set") { kw(); ctx(); $("desc").value = cur.st.desc || ""; document.querySelectorAll("[data-src]").forEach((c) => { c.checked = cur.st.src[c.dataset.src] !== false; }); return; }
   const { doc, st } = cur;
   if (view === "video") {
     const vids = (st.src.video ? doc?.videos || [] : []).slice().sort((a, b) => String(b.date).localeCompare(a.date));
@@ -471,8 +471,11 @@ function render() { if (!cur) return; stats(); filters(); list(); }
 
 async function route() {
   const id = decodeURIComponent(location.hash.slice(1));
-  const meta = id && id !== "home" ? metaOf(id) : null;
-  $("hHome").hidden = $("vHome").hidden = !!meta; $("hTopic").hidden = $("vTopic").hidden = !meta;
+  const gen = id === "impostazioni";
+  const meta = id && id !== "home" && !gen ? metaOf(id) : null;
+  $("hHome").hidden = $("vHome").hidden = !!meta || gen; $("hTopic").hidden = $("vTopic").hidden = !meta;
+  $("hGen").hidden = $("vGen").hidden = !gen;
+  if (gen) { cur = null; dicts(); showVer(); return; }
   if (!meta) { cur = null; home(); return; }
   const st = tState(meta.id, meta);
   let doc = null;
@@ -571,18 +574,38 @@ if (NATIVE) document.addEventListener("click", (e) => {
 }, true);
 
 // avviso di nuova versione (solo nell'app Android): confronta il numero di build con l'ultima pubblicata
-async function checkUpdate() {
-  if (!NATIVE) return;
+let MYBUILD = null, LATEST = null;
+const verName = (b) => (b ? "1.0." + b : "di prova");
+async function myBuild() {
+  if (MYBUILD == null) { try { MYBUILD = +(await (await fetch("version.json")).json()).build || 0; } catch { MYBUILD = 0; } }
+  return MYBUILD;
+}
+async function showVer() {
+  const b = await myBuild();
+  $("verTop").textContent = b ? "Versione 1.0." + b : "Versione di prova"; $("verNow").textContent = verName(b);
+  $("verDl").hidden = !(LATEST && LATEST > b);
+  $("verState").textContent = LATEST == null ? "" : LATEST > b ? `È disponibile la versione 1.0.${LATEST}.` : "È la versione più recente.";
+}
+async function checkUpdate(force) {
+  await showVer();
+  if (!NATIVE && !force) return;
   try {
     const last = +(localStorage.getItem("nf-upcheck") || 0);
-    if (Date.now() - last < 6 * 36e5 && !localStorage.getItem("nf-upnew")) return;
-    const mine = (await (await fetch("version.json")).json()).build;
+    if (!force && Date.now() - last < 6 * 36e5 && !localStorage.getItem("nf-upnew")) return;
+    const mine = await myBuild();
     const rel = await (await fetch("https://api.github.com/repos/G1thub123-pippo/News-finder/releases/latest")).json();
     const latest = +String(rel.tag_name || "").split(".").pop();
+    if (!latest) throw new Error("risposta senza versione");
+    LATEST = latest;
     localStorage.setItem("nf-upcheck", String(Date.now()));
     if (latest > mine) { localStorage.setItem("nf-upnew", "1"); $("upbar").hidden = false; } else localStorage.removeItem("nf-upnew");
-  } catch { /* senza rete: riprovo la prossima volta */ }
+    showVer();
+  } catch { if (force) $("verState").textContent = "Non riesco a controllare adesso: verifica la connessione e riprova."; }
 }
+$("bVer").addEventListener("click", async (e) => {
+  const b = e.currentTarget; b.disabled = true; b.innerHTML = '<span class="spin" aria-hidden="true"></span>Controllo…';
+  await checkUpdate(true); b.disabled = false; b.textContent = "Controlla aggiornamenti";
+});
 $("upClose").addEventListener("click", () => { $("upbar").hidden = true; localStorage.setItem("nf-upcheck", String(Date.now())); localStorage.removeItem("nf-upnew"); });
 
 

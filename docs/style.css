@@ -12,7 +12,8 @@ header{background:var(--band);color:#fff;padding:18px 0 26px}
 .top{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}
 .brand{font:800 20px Figtree,sans-serif;text-decoration:none;color:#fff}
 .brand span{color:var(--acc)}
-.upd{font-size:14px;opacity:.85}
+.upd{font-size:14px;opacity:.85;text-align:right}
+.ver{display:block;font-size:12px;opacity:.8;margin-top:2px}
 h1{font-size:clamp(32px,5vw,50px);font-weight:800;margin:22px 0 10px;max-width:24ch}
 .lede{max-width:62ch;opacity:.9;margin:0 0 16px}
 .back{color:#fff;font-size:15px;text-decoration:none;opacity:.85}

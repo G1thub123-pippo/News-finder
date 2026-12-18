@@ -15,15 +15,21 @@
 <body>
 <header>
 <div class="wrap">
-<div class="top"><a class="brand" href="#home">News<span>finder</span></a><div class="upd" id="upd">Caricamento…</div></div>
+<div class="top"><a class="brand" href="#home">News<span>finder</span></a><div class="upd"><span id="upd">Caricamento…</span><span id="verTop" class="ver"></span></div></div>
 <div id="hHome">
 <h1>I tuoi argomenti</h1>
 <p class="lede">Ogni mattina l'app cerca in tutto il mondo, tiene solo fonti autorevoli e ti mostra cosa c'è di nuovo. Tutto gratis, e quello che scrivi resta sul tuo telefono.</p>
+<div class="acts hb"><a class="btn hbs" href="#impostazioni">Impostazioni</a></div>
+</div>
+<div id="hGen" hidden>
+<a class="back" href="#home">← Tutti gli argomenti</a>
+<h1>Impostazioni</h1>
+<p class="lede">Valgono per tutta l'app. Parole chiave, fonti e contesto si cambiano dentro ogni argomento.</p>
 </div>
 <div id="hTopic" hidden>
 <a class="back" href="#home">← Tutti gli argomenti</a>
 <h1 id="tTitle"></h1>
-<div class="acts hb"><button type="button" class="btn pri" id="bSe2">Cerca novità adesso</button><button type="button" class="btn hbs" id="bSet">Impostazioni</button></div>
+<div class="acts hb"><button type="button" class="btn pri" id="bSe2">Cerca novità adesso</button><button type="button" class="btn hbs" id="bSet">Impostazioni argomento</button></div>
 <div class="stats" id="stats"></div>
 </div>
 </div>
@@ -33,9 +39,26 @@
 <main>
 <div id="vHome" class="wrap"><div class="topics" id="topics"></div></div>
 
+<div id="vGen" class="wrap" hidden><div class="setg">
+<section class="sbox">
+<h2>Versione dell'app</h2>
+<p>Stai usando la versione <strong id="verNow">…</strong>.</p>
+<p class="note" id="verState"></p>
+<div class="acts"><button type="button" class="btn" id="bVer">Controlla aggiornamenti</button><a class="btn pri" id="verDl" href="https://github.com/G1thub123-pippo/News-finder/releases/latest/download/news-finder.apk" hidden>Scarica la nuova versione</a></div>
+<p class="note">Le notizie si aggiornano da sole ogni mattina. Per le nuove funzioni dell'app invece si scarica la nuova versione e la si installa sopra la vecchia: argomenti e impostazioni restano.</p>
+</section>
+<section class="sbox">
+<h2>Lingua e traduttore</h2>
+<p class="note">Scegli in che lingua leggere. Per tradurre, l'app usa dei dizionari che si scaricano una volta (circa 130 MB ciascuno, meglio con il Wi-Fi) e poi funzionano senza internet e senza servizi a pagamento. Valgono per tutti gli argomenti.</p>
+<label class="note" for="lang">Lingua di lettura</label>
+<select id="lang"></select>
+<div id="dicts" style="margin-top:12px"></div>
+</section>
+</div></div>
+
 <div id="vTopic" hidden>
 <div class="bar"><div class="wrap">
-<div class="views" role="group" aria-label="Sezione"><button type="button" data-v="news" aria-pressed="true">Notizie</button><button type="button" data-v="video" aria-pressed="false">Video</button><button type="button" data-v="arch" aria-pressed="false">Archivio</button><button type="button" data-v="set" aria-pressed="false">Impostazioni</button></div>
+<div class="views" role="group" aria-label="Sezione"><button type="button" data-v="news" aria-pressed="true">Notizie</button><button type="button" data-v="video" aria-pressed="false">Video</button><button type="button" data-v="arch" aria-pressed="false">Archivio</button><button type="button" data-v="set" aria-pressed="false">Impostazioni argomento</button></div>
 </div><div class="wrap"><div class="busy" id="busy" role="status" hidden><span class="spin" aria-hidden="true"></span><span><strong id="bMsg"></strong><br><span class="note" id="bStep"></span></span><span class="secs" id="bSecs"></span></div><p class="note" id="aiState" aria-live="polite" style="margin:8px 0 0"></p></div><div class="wrap" id="filters" style="padding-bottom:10px;display:flex;gap:10px;flex-wrap:wrap">
 <div class="tabs" id="tabs" role="group" aria-label="Filtra per tipo"></div>
 <select id="country" aria-label="Paese"></select>
@@ -65,13 +88,6 @@
 <textarea id="desc" rows="6" aria-label="Descrizione del contesto" placeholder="Esempio: lesione toracica completa da 3 anni, vivo in Lombardia. Vorrei tornare a stare in piedi; mi interessano esoscheletri da usare a casa e trial clinici in Italia."></textarea>
 <div class="acts"><button type="button" class="btn pri" id="bAn">Salva e capisci il contesto</button></div>
 <p class="note">La prima volta l'app scarica il suo motore di comprensione (circa 120 MB, meglio con il Wi-Fi). Poi resta sul telefono e funziona subito.</p>
-</section>
-<section class="sbox">
-<h2>Lingua e traduttore</h2>
-<p class="note">Scegli in che lingua leggere. Per tradurre, l'app usa dei dizionari che si scaricano una volta (circa 130 MB ciascuno, meglio con il Wi-Fi) e poi funzionano anche senza Claude e senza servizi a pagamento.</p>
-<label class="note" for="lang">Lingua di lettura</label>
-<select id="lang"></select>
-<div id="dicts" style="margin-top:12px"></div>
 </section>
 <section class="sbox wide" id="ctxOut"></section>
 </div>
