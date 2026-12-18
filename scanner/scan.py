@@ -486,7 +486,9 @@ def main():
         cutoff = (TODAY - dt.timedelta(days=KEEP_DAYS)).isoformat()
         keep = [i for i in items.values() if i.get("curated") or (i.get("date") or "9999") >= cutoff]
         keep.sort(key=lambda i: (bool(i.get("curated")), i.get("date") or ""), reverse=True)
-        keep = sorted(keep[:MAX_ITEMS], key=lambda i: i.get("date") or "", reverse=True)
+        trials = sorted([i for i in keep if i.get("kind") == "trial"], key=lambda x: ("Italia" in x.get("countries", []), x.get("date") or ""), reverse=True)
+        drop = {i["id"] for i in trials[40:]}
+        keep = sorted([i for i in keep[:MAX_ITEMS] if i["id"] not in drop], key=lambda i: i.get("date") or "", reverse=True)
         vids = sorted(videos.values(), key=lambda v: v.get("date") or "", reverse=True)[:60]
         try:
             enrich(keep, vids, t.get("medical", True))
