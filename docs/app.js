@@ -495,4 +495,19 @@ if (NATIVE) document.addEventListener("click", (e) => {
   if (/^https?:\/\//.test(u)) { e.preventDefault(); window.Capacitor.Plugins.Browser?.open({ url: u }).catch(() => { location.href = u; }); }
 }, true);
 
-(async () => { await loadIndex(); route(); })();
+// avviso di nuova versione (solo nell'app Android): confronta il numero di build con l'ultima pubblicata
+async function checkUpdate() {
+  if (!NATIVE) return;
+  try {
+    const last = +(localStorage.getItem("nf-upcheck") || 0);
+    if (Date.now() - last < 6 * 36e5 && !localStorage.getItem("nf-upnew")) return;
+    const mine = (await (await fetch("version.json")).json()).build;
+    const rel = await (await fetch("https://api.github.com/repos/G1thub123-pippo/News-finder/releases/latest")).json();
+    const latest = +String(rel.tag_name || "").split(".").pop();
+    localStorage.setItem("nf-upcheck", String(Date.now()));
+    if (latest > mine) { localStorage.setItem("nf-upnew", "1"); $("upbar").hidden = false; } else localStorage.removeItem("nf-upnew");
+  } catch { /* senza rete: riprovo la prossima volta */ }
+}
+$("upClose").addEventListener("click", () => { $("upbar").hidden = true; localStorage.setItem("nf-upcheck", String(Date.now())); localStorage.removeItem("nf-upnew"); });
+
+(async () => { await loadIndex(); route(); checkUpdate(); })();

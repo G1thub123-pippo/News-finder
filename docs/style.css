@@ -142,3 +142,4 @@ textarea{width:100%;font:16px/1.5 Inter,sans-serif;padding:12px;border-radius:10
 .bar-prog{height:6px;border-radius:99px;background:rgba(255,255,255,.25);margin-top:6px;overflow:hidden}
 .bar-prog i{display:block;height:100%;background:var(--acc);width:0}
 .orig{font-size:14px;color:var(--mute);font-style:italic}
+.upbar{background:var(--acc);color:#fff}.upbar .wrap{display:flex;gap:10px;align-items:center;flex-wrap:wrap;padding-block:10px;font-weight:600}.upbar .btn.pri{background:#fff;color:var(--acc);border-color:#fff}

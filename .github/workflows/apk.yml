@@ -25,6 +25,7 @@ jobs:
       - name: Prepara il progetto
         run: |
           npm install
+          echo '{"build": ${{ github.run_number }}}' > docs/version.json
           npx cap sync android
       - name: Chiave di firma
         env:
