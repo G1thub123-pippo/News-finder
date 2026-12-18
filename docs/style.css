@@ -143,3 +143,12 @@ textarea{width:100%;font:16px/1.5 Inter,sans-serif;padding:12px;border-radius:10
 .bar-prog i{display:block;height:100%;background:var(--acc);width:0}
 .orig{font-size:14px;color:var(--mute);font-style:italic}
 .upbar{background:var(--acc);color:#fff}.upbar .wrap{display:flex;gap:10px;align-items:center;flex-wrap:wrap;padding-block:10px;font-weight:600}.upbar .btn.pri{background:#fff;color:var(--acc);border-color:#fff}
+.reader{position:fixed;inset:0;z-index:20;background:var(--bg);overflow-y:auto}
+.rdbox{max-width:760px;margin:0 auto;padding:16px 20px 60px}
+.rdtop{display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;position:sticky;top:0;background:var(--bg);padding:8px 0;border-bottom:1px solid var(--line)}
+.reader h2{font-size:clamp(24px,5vw,34px);margin:18px 0 8px}
+#rdText p{font-size:18px;line-height:1.65;margin:0 0 14px}
+#rdText p.pend{color:var(--mute)}
+.dict{display:flex;justify-content:space-between;gap:10px;align-items:center;border-top:1px solid var(--line);padding:10px 0;flex-wrap:wrap}
+.dict .ok{color:var(--ok);font-weight:600}
+#lang{width:100%}

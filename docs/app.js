@@ -3,7 +3,8 @@
 // Il motore che capisce il contesto gira sul telefono (Transformers.js + multilingual-e5-small):
 // niente servizi a pagamento, e la descrizione scritta dall'utente non lascia il dispositivo.
 
-const TJS = "https://cdn.jsdelivr.net/npm/@huggingface/transformers@4.3.2";
+import * as Lx from "./lang.js";
+const TJS = Lx.TJS;
 const MODEL = "Xenova/multilingual-e5-small";
 const KEY = "nf-app-v1";
 // Nell'app Android i dati aggiornati ogni mattina arrivano da qui; quelli dentro l'app servono se non c'è rete.
@@ -30,7 +31,7 @@ const fmt = (d) => { const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(d || ""); return 
 const slug = (s) => s.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "argomento";
 
 // ---------------------------------------------------------------- state (solo su questo dispositivo)
-const base = { del: [], arch: [], read: [], open: [], deep: [], topics: {}, local: [] };
+const base = { del: [], arch: [], read: [], open: [], deep: [], topics: {}, local: [], tr: {}, lang: "it" };
 let S;
 try { S = Object.assign(structuredClone(base), JSON.parse(localStorage.getItem(KEY) || "{}")); } catch { S = structuredClone(base); }
 const save = () => { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch { /* pieno o non disponibile */ } };
@@ -155,6 +156,8 @@ async function understand() {
     const vecs = await embedTexts(["query: " + st.desc, ...st.sents.map((s) => "query: " + s)]);
     st.qv = packF(vecs[0]);
     st.sv = vecs.slice(1).map(packF);
+    $("bStep").textContent = "Estraggo i concetti chiave da quello che hai scritto…";
+    await interpret(st);
     $("bStep").textContent = "Collego le notizie al tuo contesto…";
     await ensureVectors();
     rank(cur.doc, st);
@@ -166,6 +169,57 @@ async function understand() {
     console.error(e);
     setBusy(false, "Non è riuscito a caricare il motore. Controlla la connessione e riprova.");
   }
+}
+
+// ---------------------------------------------------------------- interpretazione della descrizione (tutto sul telefono)
+const STOP_IT = new Set(("a ad al alla alle agli ai allo anche ancora avere aveva ben che chi ci come con cosa cui da dal dalla dalle dai degli dei del della delle dello di dove e è ed era essere fa fare gli ha hanno ho i il in io la le lei lo loro lui ma me mi mia mio molto ne nei nel nella nelle negli no noi non o per perché più poi può qua quale quali quando quanto quella quelle quelli quello questa queste questi questo se sei si sia siamo sono sta stato su sua sue suo suoi sul sulla tra tu tua tuo un una uno vorrei voglio cerco cerca cercare trovare sapere informazioni notizie novità qualcosa ogni tutto tutti tutte mio mia miei mie nostro nostra vuole serve servono possono potrebbe essere stati usare uso fare avere andare anni anno mesi mese giorni oggi ora già sempre dopo prima tre due quattro cinque dieci mio fratello sorella padre madre figlio figlia marito moglie amico persona " +
+  "the and of to in is that for with on are this from by be or an a as at it").split(" "));
+function phrases(desc) {
+  const out = new Map();
+  for (const sent of desc.toLowerCase().split(/[.!?;:\n,()]+/)) {
+    const w = sent.split(/[^a-zà-ÿ0-9'-]+/i).map((x) => x.replace(/^[a-z]+'/i, "")).filter(Boolean);
+    for (let n = 1; n <= 3; n++) for (let i = 0; i + n <= w.length; i++) {
+      const g = w.slice(i, i + n);
+      if (STOP_IT.has(g[0]) || STOP_IT.has(g[n - 1]) || g.some((x) => x.length < 2)) continue;
+      if (n === 3 && !/^(di|del|della|dei|delle|da|a|per|in|e|of|for|and)$/.test(g[1]) && STOP_IT.has(g[1])) continue;
+      if (n === 1 && (g[0].length < 4 || /^\d+$/.test(g[0]))) continue;
+      out.set(g.join(" "), n);
+    }
+  }
+  return [...out.entries()].slice(0, 150);
+}
+// sceglie i concetti più vicini al significato complessivo, li collega alle parole delle notizie
+// e (se c'è il dizionario italiano → inglese) li traduce per cercare anche nelle fonti internazionali
+async function interpret(st) {
+  const cand = phrases(st.desc);
+  if (!cand.length) { st.interp = null; return; }
+  const q = unpack(st.qv);
+  const vecs = await embedTexts(cand.map(([p]) => "query: " + p));
+  const sc = cand.map(([p, n], k) => ({ p, n, v: vecs[k], s: dot(q, vecs[k]) + (n > 1 ? 0.015 : 0) })).sort((a, b) => b.s - a.s);
+  const pick = [];
+  for (const c of sc) {
+    if (pick.length >= 6) break;
+    if (pick.some((x) => x.p.includes(c.p) || c.p.includes(x.p) || dot(x.v, c.v) > 0.93)) continue;
+    pick.push(c);
+  }
+  // parole già usate dalle notizie che hanno lo stesso significato
+  const tags = {};
+  (cur.doc?.items || []).forEach((i) => (i.tags || []).forEach((t) => { if (t.length > 2 && t.length < 40) tags[t] = (tags[t] || 0) + 1; }));
+  const vocab = Object.entries(tags).sort((a, b) => b[1] - a[1]).slice(0, 120).map((x) => x[0]);
+  const linked = [];
+  if (vocab.length) {
+    const tv = await embedTexts(vocab.map((t) => "query: " + t));
+    pick.forEach((c) => {
+      let best = -1, bi = -1;
+      tv.forEach((v, k) => { const d = dot(c.v, v); if (d > best) { best = d; bi = k; } });
+      if (best > 0.86 && !linked.includes(vocab[bi]) && !pick.some((x) => x.p === vocab[bi].toLowerCase())) linked.push(vocab[bi]);
+    });
+  }
+  let en = [];
+  if (Lx.canTranslate("it", "en")) {
+    try { $("bStep").textContent = "Traduco i concetti in inglese per cercare in tutto il mondo…"; en = (await Lx.translate(pick.map((c) => c.p), "it", "en")).map((x) => x.replace(/[.!?]+$/, "").trim()).filter(Boolean); } catch (e) { console.warn(e); }
+  }
+  st.interp = { it: pick.map((c) => c.p), en: [...new Set(en.concat(linked.filter((t) => Lx.detectLang(t) === "en")))].slice(0, 8), tags: linked };
 }
 
 // notizie trovate dal telefono (senza vettore precalcolato): calcola il vettore qui
@@ -181,8 +235,13 @@ async function ensureVectors() {
 async function liveSearch() {
   const st = cur.st, meta = cur.meta;
   const terms = (st.kw.length ? st.kw : [meta.name]).slice(0, 8);
+  const ip = st.interp || { it: [], en: [] };
+  const used = [...new Set([...ip.it, ...ip.en])];
   const since = new Date(Date.now() - 60 * 864e5).toISOString().slice(0, 10);
-  const q = "(" + terms.map((t) => `"${t.replace(/"/g, "")}"`).join(" OR ") + `) AND SRC:MED AND FIRST_PDATE:[${since} TO ${new Date().toISOString().slice(0, 10)}]`;
+  const qt = (a) => "(" + a.map((t) => `"${t.replace(/"/g, "")}"`).join(" OR ") + ")";
+  const tail = ` AND SRC:MED AND FIRST_PDATE:[${since} TO ${new Date().toISOString().slice(0, 10)}]`;
+  const q = qt(terms) + tail;
+  const qCtx = ip.en.length ? qt(terms) + " AND " + qt(ip.en) + tail : null;
   const known = new Set(allItems(cur.doc, st).map((i) => i.id));
   const out = [];
   const errors = [];
@@ -190,7 +249,8 @@ async function liveSearch() {
     $("bStep").textContent = "Cerco notizie da fonti autorevoli…";
     try {
       if (!TRUSTED) TRUSTED = (await getData("sources.json")).trusted_news_domains;
-      const gq = "(" + terms.filter((t) => t.length > 3).map((t) => `"${t.replace(/"/g, "")}"`).join(" OR ") + ") (sourcelang:italian OR sourcelang:english)";
+      const gt = [...new Set([...ip.it.filter((t) => t.includes(" ")).slice(0, 3), ...ip.en.slice(0, 4), ...terms])].filter((t) => t.length > 3).slice(0, 10);
+      const gq = "(" + gt.map((t) => `"${t.replace(/"/g, "")}"`).join(" OR ") + ") (sourcelang:italian OR sourcelang:english)";
       const r = await fetch("https://api.gdeltproject.org/api/v2/doc/doc?" + new URLSearchParams({ query: gq, mode: "artlist", format: "json", maxrecords: "75", timespan: "1month", sort: "datedesc" }));
       const j = await r.json();
       for (const a of j.articles || []) {
@@ -207,8 +267,9 @@ async function liveSearch() {
   }
   if (st.src.studi) { $("bStep").textContent = "Cerco tra gli articoli scientifici…";
   try {
-    const r = await fetch("https://www.ebi.ac.uk/europepmc/webservices/rest/search?" + new URLSearchParams({ query: q, format: "json", resultType: "core", pageSize: "25", sort: "FIRST_PDATE desc" }));
-    const j = await r.json();
+    const pmc = async (query) => (await (await fetch("https://www.ebi.ac.uk/europepmc/webservices/rest/search?" + new URLSearchParams({ query, format: "json", resultType: "core", pageSize: "25", sort: "FIRST_PDATE desc" }))).json());
+    let j = qCtx ? await pmc(qCtx) : null;
+    if (!j?.resultList?.result?.length) j = await pmc(q);
     for (const x of j.resultList?.result || []) {
       const id = "pmc-" + x.id;
       if (known.has(id) || !x.title || !x.abstractText) continue;
@@ -228,7 +289,7 @@ async function liveSearch() {
   if (st.src.trial) { $("bStep").textContent = "Cerco trial clinici aperti…";
   try {
     const cond = meta.trial_condition || terms[0];
-    const r = await fetch("https://clinicaltrials.gov/api/v2/studies?" + new URLSearchParams({ "query.term": terms.slice(0, 4).join(" OR "), ...(meta.trial_condition ? { "query.cond": cond } : {}), "filter.overallStatus": "RECRUITING,NOT_YET_RECRUITING", sort: "LastUpdatePostDate:desc", pageSize: "15", format: "json" }));
+    const r = await fetch("https://clinicaltrials.gov/api/v2/studies?" + new URLSearchParams({ "query.term": (ip.en.length ? ip.en.slice(0, 4) : terms.slice(0, 4)).join(" OR "), ...(meta.trial_condition ? { "query.cond": cond } : {}), "filter.overallStatus": "RECRUITING,NOT_YET_RECRUITING", sort: "LastUpdatePostDate:desc", pageSize: "15", format: "json" }));
     const j = await r.json();
     for (const s of j.studies || []) {
       const p = s.protocolSection || {}, nct = p.identificationModule?.nctId, id = "nct-" + nct;
@@ -243,7 +304,7 @@ async function liveSearch() {
     }
   } catch (e) { errors.push("trial"); console.warn(e); }
   }
-  return { out, errors };
+  return { out, errors, used };
 }
 function catOf(t) {
   const rx = [["bci", /brain[- ]computer|\bbci\b|neuroprosthe/], ["stim", /stimulat|neuromodulat|epidural|transcutaneous/], ["exo", /exoskelet|robot/], ["cell", /stem cell|ipsc|cell therap|transplant/], ["drug", /antibod|drug|molecul|peptide|inhibitor|hydrogel|scaffold/], ["riab", /rehabilit|training|exercise|gait/]];
@@ -254,15 +315,20 @@ async function searchNow() {
   if (busy || !cur) return;
   setBusy(true, "Ricerca in corso: può volerci qualche secondo", "se");
   try {
-    const { out, errors } = await liveSearch();
+    const { out, errors, used } = await liveSearch();
     cur.st.found = out.concat(cur.st.found).slice(0, 80);
     if (cur.st.qv && out.length) {
       $("bStep").textContent = "Collego le notizie al tuo contesto…";
       try { await engine(); await ensureVectors(); } catch { /* senza motore: si ordina per parole chiave */ }
     }
+    const toTr = out.filter((i) => i.kind !== "trial" && langOf(i) !== S.lang && Lx.canTranslate(langOf(i), S.lang)).slice(0, 15);
+    for (let k = 0; k < toTr.length; k++) {
+      $("bStep").textContent = `Traduco le notizie trovate: ${k + 1} di ${toTr.length}`;
+      try { await translateItem(toTr[k]); } catch (x) { console.warn(x); break; }
+    }
     rank(cur.doc, cur.st);
     save();
-    const msg = out.length ? (out.length === 1 ? 'Trovata 1 nuova notizia, segnata "Trovata ora".' : `Trovate ${out.length} nuove notizie, segnate "Trovata ora".`) : "Nessuna novità rispetto alla ricerca di stamattina.";
+    const msg = (used.length ? `Ho cercato con: ${used.slice(0, 6).join(", ")}. ` : "") + (out.length ? (out.length === 1 ? 'Trovata 1 nuova notizia, segnata "Trovata ora".' : `Trovate ${out.length} nuove notizie, segnate "Trovata ora".`) : "Nessuna novità rispetto alla ricerca di stamattina.");
     setBusy(false, msg + (errors.length ? ` Alcune fonti non hanno risposto (${errors.join(", ")}).` : ""));
     render();
   } catch (e) {
@@ -326,6 +392,8 @@ function ctx() {
   if (!c || !st.qv) { $("ctxOut").innerHTML = `<h2>Cosa ha capito l'app</h2><p class="note">Scrivi il contesto e premi "Salva e capisci il contesto": l'app confronta il significato delle tue frasi con quello di ogni notizia, le ordina e le collega.</p>`; return; }
   $("ctxOut").innerHTML = `<h2>Cosa ha capito l'app</h2>
 <p>Ho letto ${st.sents.length === 1 ? "la tua descrizione" : `${st.sents.length} frasi`} e le ho confrontate con ${c.total} notizie.</p>
+${st.interp?.it.length ? `<strong>Cosa ho capito che cerchi</strong><div class="pills">${st.interp.it.map((x) => `<span>${esc(x)}</span>`).join("")}</div>` : ""}
+${st.interp?.en.length ? `<strong>Parole che userò per cercare nel mondo</strong> <span class="note">con "Cerca novità adesso"</span><div class="pills">${st.interp.en.map((x) => `<span>${esc(x)}</span>`).join("")}</div>` : st.interp?.it.length && !Lx.hasDict("it-en") ? `<p class="note">Per cercare questi concetti anche nelle fonti in inglese scarica il dizionario Italiano → Inglese qui sopra, poi premi di nuovo "Salva e capisci il contesto".</p>` : ""}
 <strong>Le tue richieste e quante notizie ci corrispondono</strong>
 <ul>${c.per.map((p) => `<li>«${esc(p.s)}»: <strong>${p.n}</strong> ${p.n === 1 ? "notizia molto vicina" : "notizie molto vicine"}</li>`).join("")}</ul>
 ${c.cats.length ? `<strong>I temi più vicini a te</strong><div class="pills">${c.cats.map(([k, n]) => `<span>${esc(CAT[k] || k)} (${n})</span>`).join("")}</div>` : ""}
@@ -340,14 +408,16 @@ function card(i, hl) {
   const linked = (i.rel || []).map((id) => P.find((x) => x.id === id)).filter((x) => x && !S.del.includes(x.id));
   const ev = EV[i.ev] || EV.n;
   return `<article class="card${hl ? " top1" : ""}${rd ? " isread" : ""}" id="n-${esc(i.id)}" data-id="${esc(i.id)}">
-<h3 style="margin:0"><button type="button" class="head" data-a="open" aria-expanded="${open}"><span style="flex:1;display:block"><span class="meta">${rd ? "" : '<span class="unread-dot" aria-hidden="true"></span><strong style="color:var(--acc)">Da leggere</strong>'}${hl ? '<span class="pin">Novità principale</span>' : ""}${i.found ? '<span class="found">Trovata ora</span>' : ""}${relW ? `<span class="rel">${relW} · ${r.punteggio}/100</span>` : ""}<span class="tag ${ev[0]}">${ev[1]}</span><span>${esc(i.kind === "trial" ? "Trial" : CAT[i.cat] || "Altro")}</span>${i.country ? `<span>${esc(i.country)}</span>` : ""}<span>${fmt(i.date)}</span></span><span style="display:block;font-size:20px;margin-top:6px">${esc(i.title)}</span></span><span class="chev" aria-hidden="true">⌄</span></button></h3>
-${open ? `<div class="body">${i.title_orig && i.title_orig !== i.title ? `<p class="orig">Titolo originale: ${esc(i.title_orig)}</p>` : ""}${i.sum ? `<p>${esc(i.sum)}</p>` : ""}
+<h3 style="margin:0"><button type="button" class="head" data-a="open" aria-expanded="${open}"><span style="flex:1;display:block"><span class="meta">${rd ? "" : '<span class="unread-dot" aria-hidden="true"></span><strong style="color:var(--acc)">Da leggere</strong>'}${hl ? '<span class="pin">Novità principale</span>' : ""}${i.found ? '<span class="found">Trovata ora</span>' : ""}${relW ? `<span class="rel">${relW} · ${r.punteggio}/100</span>` : ""}<span class="tag ${ev[0]}">${ev[1]}</span><span>${esc(i.kind === "trial" ? "Trial" : CAT[i.cat] || "Altro")}</span>${i.country ? `<span>${esc(i.country)}</span>` : ""}<span>${fmt(i.date)}</span></span><span style="display:block;font-size:20px;margin-top:6px">${esc(shown(i).title)}</span></span><span class="chev" aria-hidden="true">⌄</span></button></h3>
+${open ? `<div class="body">${i.title_orig && i.title_orig !== i.title ? `<p class="orig">Titolo originale: ${esc(i.title_orig)}</p>` : ""}${shown(i).sum ? `<p>${esc(shown(i).sum)}</p>` : ""}
 ${i.status ? `<p><strong>${esc(i.status)}</strong>${i.phase ? " · " + esc(i.phase) : ""}${i.countries?.length ? " · Paesi: " + esc(i.countries.slice(0, 8).join(", ")) : ""}</p>` : ""}
 ${r?.frase || r?.hits?.length ? `<div class="why"><strong>Perché ti riguarda</strong>${r.frase ? `È vicina a quello che hai scritto: «${esc(r.frase)}».` : ""}${r.hits?.length ? ` Contiene le tue parole chiave: ${esc(r.hits.join(", "))}.` : ""}</div>` : ""}
 ${linked.length ? `<p class="links">Collegata a: ${linked.map((x) => `<a href="#${esc(cur.meta.id)}" data-go="${esc(x.id)}">${esc(x.title)}</a>`).join(" · ")}</p>` : ""}
 <div class="you"><strong>Cosa significa per te</strong>${esc(i.you)}</div><p class="note">${i.orig ? "Pubblicato da " + esc(i.orig) + " · " : ""}Fonte: ${esc(i.site)}</p>
 <div class="acts">
 <button class="btn sm" data-a="deep" aria-expanded="${deep}">${deep ? "Chiudi approfondimento" : "Approfondisci"}</button>
+${needsTr(i) ? `<button class="btn sm" data-a="tr">Traduci in ${esc(Lx.LANGS[S.lang])}</button>` : ""}
+${okUrl(i.url) && i.kind !== "trial" ? `<button class="btn sm" data-a="reader">Leggi la pagina tradotta</button>` : ""}
 ${okUrl(i.url) ? `<a class="btn sm" href="${esc(i.url)}" target="_blank" rel="noopener">Vai al sito ↗</a><button class="btn sm" data-a="share">Condividi</button>` : ""}
 <button class="btn sm" data-a="read">${rd ? "Segna come non letta" : "Segna come letta"}</button>
 <button class="btn sm" data-a="arch">${arch ? "Togli dall'archivio" : "Archivia"}</button>
@@ -365,7 +435,7 @@ ${deep ? `<div class="deep">
 function list() {
   $("vSet").hidden = view !== "set"; $("vList").hidden = view === "set";
   $("filters").hidden = view === "video" || view === "set";
-  if (view === "set") { kw(); ctx(); $("desc").value = cur.st.desc || ""; document.querySelectorAll("[data-src]").forEach((c) => { c.checked = cur.st.src[c.dataset.src] !== false; }); return; }
+  if (view === "set") { kw(); ctx(); dicts(); $("desc").value = cur.st.desc || ""; document.querySelectorAll("[data-src]").forEach((c) => { c.checked = cur.st.src[c.dataset.src] !== false; }); return; }
   const { doc, st } = cur;
   if (view === "video") {
     const vids = (st.src.video ? doc?.videos || [] : []).slice().sort((a, b) => String(b.date).localeCompare(a.date));
@@ -476,7 +546,12 @@ $("list").addEventListener("click", async (e) => {
   if (g) { e.preventDefault(); const tg = g.dataset.go; if (!S.open.includes(tg)) { S.open.push(tg); if (!S.read.includes(tg)) S.read.push(tg); save(); list(); } const el = $("n-" + tg); if (el) { el.scrollIntoView({ behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "start" }); el.querySelector(".head")?.focus({ preventScroll: true }); } return; }
   const b = e.target.closest("button[data-a]"); if (!b) return;
   const id = b.closest(".card").dataset.id, a = b.dataset.a, it = allItems(cur.doc, cur.st).find((i) => i.id === id);
-  if (a === "open") { toggle(S.open, id); if (S.open.includes(id) && !S.read.includes(id)) S.read.push(id); }
+  if (a === "open") {
+    toggle(S.open, id); if (S.open.includes(id) && !S.read.includes(id)) S.read.push(id);
+    if (S.open.includes(id) && needsTr(it) && Lx.canTranslate(langOf(it), S.lang)) { save(); render(); try { await translateItem(it); } catch (x) { console.warn(x); } }
+  }
+  if (a === "tr") { b.disabled = true; b.innerHTML = '<span class="spin" aria-hidden="true"></span>Traduco…'; try { await translateItem(it); } catch (x) { console.warn(x); toast("Traduzione non riuscita", null); } }
+  if (a === "reader") { openReader(it); return; }
   if (a === "deep") toggle(S.deep, id);
   if (a === "read") toggle(S.read, id);
   if (a === "arch") { const was = S.arch.includes(id); toggle(S.arch, id); toast(was ? "Riportata tra le notizie" : "Notizia archiviata", () => toggle(S.arch, id)); }
@@ -509,5 +584,78 @@ async function checkUpdate() {
   } catch { /* senza rete: riprovo la prossima volta */ }
 }
 $("upClose").addEventListener("click", () => { $("upbar").hidden = true; localStorage.setItem("nf-upcheck", String(Date.now())); localStorage.removeItem("nf-upnew"); });
+
+
+// ---------------------------------------------------------------- lingua, dizionari, lettore
+const langOf = (i) => (i.untranslated || i.found) ? (i.lang || "en") : "it";
+function shown(i) { const t = S.tr[i.id]; return t && t.lang === S.lang ? t : { title: i.title, sum: i.sum }; }
+function needsTr(i) { return langOf(i) !== S.lang && S.tr[i.id]?.lang !== S.lang; }
+
+function dicts() {
+  $("lang").innerHTML = Object.entries(Lx.LANGS).map(([k, v]) => `<option value="${k}" ${k === S.lang ? "selected" : ""}>${v}</option>`).join("");
+  const pairs = [...new Set([...Lx.neededFor(S.lang), "it-en"])];
+  $("dicts").innerHTML = pairs.map((p) => `<div class="dict"><span><strong>${esc(Lx.pairName(p))}</strong><br><span class="note">${p === "it-en" && !Lx.neededFor(S.lang).includes(p) ? "Serve alla ricerca per capire meglio quello che scrivi" : "Per leggere le notizie in " + esc(Lx.LANGS[S.lang])}</span></span>
+${Lx.hasDict(p) ? `<span><span class="ok">Scaricato</span> <button type="button" class="btn sm" data-rm="${p}">Elimina</button></span>` : `<button type="button" class="btn sm pri" data-dl="${p}">Scarica (~130 MB)</button>`}</div>`).join("");
+}
+$("lang").addEventListener("change", (e) => { S.lang = e.target.value; save(); dicts(); if (cur) render(); });
+$("dicts").addEventListener("click", async (e) => {
+  const d = e.target.closest("[data-dl]"), r = e.target.closest("[data-rm]");
+  if (r) { await Lx.removeDict(r.dataset.rm); dicts(); toast("Dizionario eliminato", null); return; }
+  if (!d || busy) return;
+  const p = d.dataset.dl;
+  d.disabled = true; d.innerHTML = '<span class="spin" aria-hidden="true"></span>Scarico…';
+  try {
+    await Lx.loadDict(p, (l, t) => { d.innerHTML = `<span class="spin" aria-hidden="true"></span>${Math.round(l / 1048576)} di ${Math.round(t / 1048576)} MB`; });
+    toast("Dizionario pronto: " + Lx.pairName(p), null);
+  } catch (x) { console.error(x); toast("Download non riuscito: controlla la connessione e riprova", null); }
+  dicts();
+});
+
+async function translateItem(i) {
+  const src = langOf(i);
+  if (!Lx.canTranslate(src, S.lang)) { toast("Per tradurre scarica il dizionario in Impostazioni → Lingua e traduttore", null); return false; }
+  const [t, s] = await Lx.translate([i.title_orig || i.title, i.sum_orig && src !== "it" ? i.sum_orig : i.sum], src, S.lang);
+  S.tr[i.id] = { lang: S.lang, title: t, sum: s };
+  save();
+  return true;
+}
+
+const SPIN = '<span class="spin" aria-hidden="true" style="display:inline-block;vertical-align:middle;border-color:rgba(127,127,127,.35);border-top-color:var(--acc)"></span> ';
+let rdAbort = 0;
+async function openReader(i) {
+  const my = ++rdAbort;
+  $("reader").hidden = false; document.body.style.overflow = "hidden";
+  $("rdTitle").textContent = shown(i).title; $("rdText").innerHTML = ""; $("rdOrig").href = i.url;
+  $("rdState").innerHTML = SPIN + "Apro la pagina…";
+  let art;
+  try { const r = await fetch(i.url); art = Lx.extractArticle(await r.text()); } catch { art = null; }
+  if (my !== rdAbort) return;
+  if (!art || !art.paras.length) {
+    $("rdState").textContent = NATIVE ? "Questa pagina non si lascia leggere qui. Aprila con il pulsante Pagina originale." : "Il lettore con traduzione funziona nell'app Android. Qui apri la pagina originale.";
+    return;
+  }
+  const src = Lx.detectLang(art.paras.join(" "));
+  $("rdText").innerHTML = art.paras.map((p) => `<p class="${src !== S.lang ? "pend" : ""}">${esc(p)}</p>`).join("");
+  if (src === S.lang) { $("rdState").textContent = ""; return; }
+  if (!Lx.canTranslate(src, S.lang)) {
+    const path = Lx.pathFor(src, S.lang);
+    $("rdState").textContent = path ? `Testo in lingua originale. Per tradurlo scarica in Impostazioni: ${path.filter((p) => !Lx.hasDict(p)).map(Lx.pairName).join(", ")}.` : "Testo in lingua originale: per questa lingua non c'è un dizionario.";
+    $("rdText").querySelectorAll("p").forEach((p) => p.classList.remove("pend"));
+    return;
+  }
+  const ps = [...$("rdText").querySelectorAll("p")];
+  try {
+    for (let k = 0; k < art.paras.length; k++) {
+      if (my !== rdAbort) return;
+      $("rdState").innerHTML = SPIN + `Traduco in ${esc(Lx.LANGS[S.lang])}: paragrafo ${k + 1} di ${art.paras.length}`;
+      const [t] = await Lx.translate([art.paras[k]], src, S.lang);
+      ps[k].textContent = t; ps[k].classList.remove("pend");
+    }
+    $("rdState").textContent = "Tradotto in automatico sul telefono. In caso di dubbio fa fede la pagina originale.";
+  } catch (x) { console.error(x); $("rdState").textContent = "Traduzione interrotta. Riprova."; }
+}
+function closeReader() { rdAbort++; $("reader").hidden = true; document.body.style.overflow = ""; }
+$("rdClose").addEventListener("click", closeReader);
+addEventListener("keydown", (e) => { if (e.key === "Escape" && !$("reader").hidden) closeReader(); });
 
 (async () => { await loadIndex(); route(); checkUpdate(); })();
