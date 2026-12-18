@@ -591,22 +591,26 @@ async function checkUpdate(force) {
   if (!NATIVE && !force) return;
   try {
     const last = +(localStorage.getItem("nf-upcheck") || 0);
-    if (!force && Date.now() - last < 6 * 36e5 && !localStorage.getItem("nf-upnew")) return;
+    if (!force && Date.now() - last < 15 * 6e4 && !localStorage.getItem("nf-upnew")) return;
     const mine = await myBuild();
     const rel = await (await fetch("https://api.github.com/repos/G1thub123-pippo/News-finder/releases/latest")).json();
     const latest = +String(rel.tag_name || "").split(".").pop();
     if (!latest) throw new Error("risposta senza versione");
     LATEST = latest;
     localStorage.setItem("nf-upcheck", String(Date.now()));
-    if (latest > mine) { localStorage.setItem("nf-upnew", "1"); $("upbar").hidden = false; } else localStorage.removeItem("nf-upnew");
+    const [dv, dt] = (localStorage.getItem("nf-updismiss") || "0,0").split(",").map(Number);
+    if (latest > mine) { localStorage.setItem("nf-upnew", "1"); $("upbar").hidden = dv === latest && Date.now() - dt < 864e5; } else localStorage.removeItem("nf-upnew");
     showVer();
   } catch { if (force) $("verState").textContent = "Non riesco a controllare adesso: verifica la connessione e riprova."; }
 }
+// l'app Android resta aperta in sottofondo: ricontrolla ogni volta che torna in primo piano
+document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") checkUpdate(); });
 $("bVer").addEventListener("click", async (e) => {
   const b = e.currentTarget; b.disabled = true; b.innerHTML = '<span class="spin" aria-hidden="true"></span>Controllo…';
   await checkUpdate(true); b.disabled = false; b.textContent = "Controlla aggiornamenti";
 });
-$("upClose").addEventListener("click", () => { $("upbar").hidden = true; localStorage.setItem("nf-upcheck", String(Date.now())); localStorage.removeItem("nf-upnew"); });
+// "Più tardi": l'avviso per questa versione torna il giorno dopo (resta comunque in Impostazioni)
+$("upClose").addEventListener("click", () => { $("upbar").hidden = true; localStorage.setItem("nf-updismiss", `${LATEST || 0},${Date.now()}`); });
 
 
 // ---------------------------------------------------------------- lingua, dizionari, lettore
