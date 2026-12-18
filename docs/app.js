@@ -31,7 +31,7 @@ const fmt = (d) => { const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(d || ""); return 
 const slug = (s) => s.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "argomento";
 
 // ---------------------------------------------------------------- state (solo su questo dispositivo)
-const base = { del: [], arch: [], read: [], open: [], deep: [], topics: {}, local: [], tr: {}, lang: "it" };
+const base = { del: [], arch: [], read: [], open: [], deep: [], topics: {}, local: [], hidden: [], tr: {}, lang: "it" };
 let S;
 try { S = Object.assign(structuredClone(base), JSON.parse(localStorage.getItem(KEY) || "{}")); } catch { S = structuredClone(base); }
 const save = () => { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch { /* pieno o non disponibile */ } };
@@ -350,14 +350,14 @@ async function loadDoc(id) {
   DOCS[id] = await getData(`${encodeURIComponent(id)}.json`);
   return DOCS[id];
 }
-const metaOf = (id) => INDEX.find((t) => t.id === id) || S.local.find((t) => t.id === id);
+const metaOf = (id) => (S.hidden.includes(id) ? null : INDEX.find((t) => t.id === id)) || S.local.find((t) => t.id === id);
 const allItems = (doc, st) => (doc?.items || []).concat((st.found || []).filter((f) => !(doc?.items || []).some((i) => i.id === f.id)))
   .filter((i) => st.src?.[KIND[i.kind] || "notizie"] !== false);
 const live = (doc, st) => allItems(doc, st).filter((i) => !S.del.includes(i.id) && !S.arch.includes(i.id));
 
 // ---------------------------------------------------------------- render
 function home() {
-  const all = INDEX.map((t) => ({ ...t, server: true })).concat(S.local);
+  const all = INDEX.filter((t) => !S.hidden.includes(t.id)).map((t) => ({ ...t, server: true })).concat(S.local);
   $("topics").innerHTML = all.map((t) => {
     const st = tState(t.id, t);
     return `<a class="topic" href="#${esc(t.id)}">
@@ -475,7 +475,7 @@ async function route() {
   const meta = id && id !== "home" && !gen ? metaOf(id) : null;
   $("hHome").hidden = $("vHome").hidden = !!meta || gen; $("hTopic").hidden = $("vTopic").hidden = !meta;
   $("hGen").hidden = $("vGen").hidden = !gen;
-  if (gen) { cur = null; dicts(); showVer(); return; }
+  if (gen) { cur = null; dicts(); showVer(); hiddenList(); return; }
   if (!meta) { cur = null; home(); return; }
   const st = tState(meta.id, meta);
   let doc = null;
@@ -511,6 +511,35 @@ document.querySelector(".views").addEventListener("click", (e) => { const b = e.
 $("bSet").addEventListener("click", () => { setView("set"); $("vTopic").scrollIntoView({ block: "start" }); });
 $("bSe2").addEventListener("click", () => { if (view === "set" || view === "video") setView("news"); searchNow(); });
 $("bAn").addEventListener("click", understand);
+
+// ---------------------------------------------------------------- eliminare un argomento (solo su questo telefono)
+let delArm = 0;
+$("bDelT").addEventListener("click", (e) => {
+  const b = e.currentTarget;
+  if (!cur) return;
+  if (Date.now() - delArm > 4000) { delArm = Date.now(); b.textContent = "Tocca di nuovo per eliminare"; setTimeout(() => { if (Date.now() - delArm >= 4000) b.textContent = "Elimina questo argomento"; }, 4100); return; }
+  delArm = 0; b.textContent = "Elimina questo argomento";
+  const id = cur.meta.id, name = cur.meta.name, st = S.topics[id];
+  const li = S.local.findIndex((t) => t.id === id), loc = li >= 0 ? S.local[li] : null;
+  if (loc) S.local.splice(li, 1); else S.hidden.push(id);
+  delete S.topics[id];
+  save();
+  location.hash = "home";
+  setTimeout(() => toast(`Argomento "${name}" eliminato`, () => {
+    if (loc) S.local.splice(li, 0, loc); else S.hidden = S.hidden.filter((x) => x !== id);
+    if (st) S.topics[id] = st;
+    save(); route();
+  }), 50);
+});
+function hiddenList() {
+  const h = INDEX.filter((t) => S.hidden.includes(t.id));
+  $("hidBox").hidden = !h.length;
+  $("hidList").innerHTML = h.map((t) => `<div class="dict"><strong>${esc(t.name)}</strong><button type="button" class="btn sm" data-unhide="${esc(t.id)}">Ripristina</button></div>`).join("");
+}
+$("hidList").addEventListener("click", (e) => {
+  const b = e.target.closest("[data-unhide]"); if (!b) return;
+  S.hidden = S.hidden.filter((x) => x !== b.dataset.unhide); save(); hiddenList(); toast("Argomento ripristinato", null);
+});
 $("stats").addEventListener("click", (e) => {
   const b = e.target.closest("button[data-st]"); if (!b) return; const g = b.dataset.st;
   if (g === "unread") { sort = "unread"; $("sort").value = sort; setView("news"); }
