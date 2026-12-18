@@ -40,8 +40,9 @@ jobs:
         run: |
           cd android
           chmod +x gradlew
-          if [ -n "$NF_KEYSTORE" ]; then ./gradlew assembleRelease --no-daemon; cp app/build/outputs/apk/release/app-release.apk ../news-finder.apk
-          else ./gradlew assembleDebug --no-daemon; cp app/build/outputs/apk/debug/app-debug.apk ../news-finder.apk; fi
+          if [ -z "$NF_KEYSTORE" ]; then echo "::error::Mancano i secrets della chiave di firma (NF_KEYSTORE_B64, NF_KEYSTORE_PASSWORD, NF_KEY_ALIAS, NF_KEY_PASSWORD)"; exit 1; fi
+          ./gradlew assembleRelease --no-daemon
+          cp app/build/outputs/apk/release/app-release.apk ../news-finder.apk
       - name: Pubblica l'APK nella pagina Releases
         env:
           GH_TOKEN: ${{ github.token }}

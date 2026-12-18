@@ -4,6 +4,9 @@ on:
   schedule:
     - cron: "30 4 * * *"   # ogni mattina alle 5:30 ora italiana (6:30 con l'ora legale)
   workflow_dispatch: {}
+  push:
+    branches: [main]
+    paths: ["config/**", "scanner/**", ".github/workflows/scan.yml"]
 
 permissions:
   contents: write
