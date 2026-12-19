@@ -321,16 +321,12 @@ async function searchNow() {
       $("bStep").textContent = "Collego le notizie al tuo contesto…";
       try { await engine(); await ensureVectors(); } catch { /* senza motore: si ordina per parole chiave */ }
     }
-    const toTr = out.filter((i) => i.kind !== "trial" && langOf(i) !== S.lang && Lx.canTranslate(langOf(i), S.lang)).slice(0, 15);
-    for (let k = 0; k < toTr.length; k++) {
-      $("bStep").textContent = `Traduco le notizie trovate: ${k + 1} di ${toTr.length}`;
-      try { await translateItem(toTr[k]); } catch (x) { console.warn(x); break; }
-    }
     rank(cur.doc, cur.st);
     save();
     const msg = (used.length ? `Ho cercato con: ${used.slice(0, 6).join(", ")}. ` : "") + (out.length ? (out.length === 1 ? 'Trovata 1 nuova notizia, segnata "Trovata ora".' : `Trovate ${out.length} nuove notizie, segnate "Trovata ora".`) : "Nessuna novità rispetto alla ricerca di stamattina.");
     setBusy(false, msg + (errors.length ? ` Alcune fonti non hanno risposto (${errors.join(", ")}).` : ""));
     render();
+    bgTranslate();
   } catch (e) {
     console.error(e);
     setBusy(false, "La ricerca non è riuscita. Riprova tra poco.");
@@ -487,6 +483,7 @@ async function route() {
   document.querySelectorAll(".views button").forEach((x) => x.setAttribute("aria-pressed", x.dataset.v === "news"));
   rank(doc, st);
   render();
+  bgTranslate();
 }
 
 // ---------------------------------------------------------------- busy / toast
@@ -653,7 +650,7 @@ function dicts() {
   $("dicts").innerHTML = pairs.map((p) => `<div class="dict"><span><strong>${esc(Lx.pairName(p))}</strong><br><span class="note">${p === "it-en" && !Lx.neededFor(S.lang).includes(p) ? "Serve alla ricerca per capire meglio quello che scrivi" : "Per leggere le notizie in " + esc(Lx.LANGS[S.lang])}</span></span>
 ${Lx.hasDict(p) ? `<span><span class="ok">Scaricato</span> <button type="button" class="btn sm" data-rm="${p}">Elimina</button></span>` : `<button type="button" class="btn sm pri" data-dl="${p}">Scarica (~130 MB)</button>`}</div>`).join("");
 }
-$("lang").addEventListener("change", (e) => { S.lang = e.target.value; save(); dicts(); if (cur) render(); });
+$("lang").addEventListener("change", (e) => { S.lang = e.target.value; save(); dicts(); if (cur) { render(); bgTranslate(); } });
 $("dicts").addEventListener("click", async (e) => {
   const d = e.target.closest("[data-dl]"), r = e.target.closest("[data-rm]");
   if (r) { await Lx.removeDict(r.dataset.rm); dicts(); toast("Dizionario eliminato", null); return; }
@@ -666,6 +663,31 @@ $("dicts").addEventListener("click", async (e) => {
   } catch (x) { console.error(x); toast("Download non riuscito: controlla la connessione e riprova", null); }
   dicts();
 });
+
+// traduce in sottofondo tutte le notizie dell'argomento che sono in un'altra lingua
+let trRun = false;
+async function bgTranslate() {
+  if (trRun || !cur || busy) return;
+  const my = cur, L = Lx.LANGS[S.lang] || S.lang;
+  const need = live(cur.doc, cur.st).filter(needsTr);
+  if (!need.length) return;
+  const todo = need.filter((i) => Lx.canTranslate(langOf(i), S.lang));
+  const miss = [...new Set(need.filter((i) => !Lx.canTranslate(langOf(i), S.lang)).flatMap((i) => (Lx.pathFor(langOf(i), S.lang) || []).filter((p) => !Lx.hasDict(p))))];
+  if (!todo.length) {
+    if (miss.length) $("aiState").innerHTML = `${need.length === 1 ? "Una notizia è" : need.length + " notizie sono"} in un'altra lingua. Per tradurle scarica il dizionario <strong>${esc(miss.map(Lx.pairName).join(", "))}</strong> in <a href="#impostazioni">Home → Impostazioni</a>.`;
+    return;
+  }
+  trRun = true;
+  let ok = 0;
+  for (let k = 0; k < todo.length; k++) {
+    if (cur !== my || busy) break;
+    $("aiState").innerHTML = SPIN + `Traduco le notizie in ${esc(L)}: ${k + 1} di ${todo.length}`;
+    try { if (await translateItem(todo[k])) ok++; } catch (x) { console.warn(x); $("aiState").textContent = "La traduzione non è riuscita: prova a chiudere e riaprire l'app."; trRun = false; render(); return; }
+    if (k % 3 === 2) render();
+  }
+  trRun = false;
+  if (cur === my) { render(); if (!busy) $("aiState").textContent = ok ? `Tradotte ${ok} notizie in ${L}.` : ""; }
+}
 
 async function translateItem(i) {
   const src = langOf(i);
