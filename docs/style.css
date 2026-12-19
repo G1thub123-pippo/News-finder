@@ -155,3 +155,6 @@ textarea{width:100%;font:16px/1.5 Inter,sans-serif;padding:12px;border-radius:10
 #lang{width:100%}
 .btn.danger{color:#b3261e;border-color:#b3261e}
 .trbar{display:flex;gap:8px;flex-wrap:wrap;width:100%}
+.ttl{display:flex;gap:10px;align-items:flex-start;font-size:20px;margin-top:6px}.ttl>span:first-child{flex:1}
+.pct{flex:none;font-size:14px;font-weight:700;padding:3px 8px;border-radius:99px;margin-top:3px;background:#eceff3;color:#4a5363}
+.pct.hi{background:#dff3e6;color:#17663a}.pct.mid{background:#fdf0d5;color:#8a5a00}

@@ -505,7 +505,18 @@ def main():
                     v["untranslated"] = True
                 v.setdefault("title", v.get("title_orig", ""))
                 v.setdefault("about", v.get("about_orig", ""))
-        doc = {"topic": {**{k: t.get(k) for k in ("id", "name", "keywords", "profile", "trial_condition")}, "medical": t.get("medical", True), "sources": on}, "updated": dt.datetime.now(dt.timezone.utc).isoformat(timespec="minutes"),
+        # vettore del tema: permette all'app di dare la percentuale di pertinenza anche senza scaricare il motore
+        tq = None
+        try:
+            import numpy as np
+            qv = embed(["query: " + f"{t['name']}. {t.get('profile', '')} {', '.join(t.get('keywords', []))}"])[0]
+            tq = pack(qv)
+            sims = [float(np.dot(unpack(tq), unpack(i["e"]))) for i in keep if i.get("e")]
+            if sims:
+                log(t["id"], "somiglianza col tema p10/p50/p90/max:", *[round(float(x), 3) for x in np.percentile(sims, [10, 50, 90, 100])])
+        except Exception as e:  # noqa: BLE001
+            log("vettore del tema non calcolato:", repr(e))
+        doc = {"topic": {**{k: t.get(k) for k in ("id", "name", "keywords", "profile", "trial_condition")}, "medical": t.get("medical", True), "sources": on, "qv": tq}, "updated": dt.datetime.now(dt.timezone.utc).isoformat(timespec="minutes"),
                "items": keep, "videos": vids}
         json.dump(doc, open(path, "w"), ensure_ascii=False, separators=(",", ":"))
         index.append({"id": t["id"], "name": t["name"], "keywords": t["keywords"], "count": len(keep), "videos": len(vids),

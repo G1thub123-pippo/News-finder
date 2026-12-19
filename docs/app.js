@@ -102,28 +102,42 @@ function kwHits(it, kws) {
   return kws.filter((k) => k && t.includes(k.toLowerCase()));
 }
 
+// ---------------------------------------------------------------- pertinenza
+const nrm = (x) => (x || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+// una parola chiave "c'è" se ci sono tutte le sue parole (anche al plurale o con altra desinenza)
+function hasTerm(text, k) {
+  const ws = nrm(k).split(/[^a-z0-9]+/).filter((w) => w.length >= 3).map((w) => (w.length > 3 ? w.replace(/s$/, "") : w)).map((w) => (w.length > 5 ? w.slice(0, Math.max(5, w.length - 3)) : w));
+  return ws.length > 0 && ws.every((w) => text.includes(w));
+}
+const topicTerms = (st) => [...new Set([...(st.kw || []), ...(st.kwEn || []), cur?.meta?.name].filter(Boolean))];
+function kwScore(it, terms) {
+  const t = nrm((it.title_orig || "") + " " + it.title), b = nrm([it.sum, it.sum_orig, (it.tags || []).join(" ")].join(" "));
+  const tm = terms.filter((k) => hasTerm(t, k)).length, bm = terms.filter((k) => !hasTerm(t, k) && hasTerm(b, k)).length;
+  return { k: Math.min(1, 0.5 * tm + 0.25 * bm), n: tm + bm };
+}
+const clamp01 = (x) => Math.max(0, Math.min(1, x));
+
 // calcola pertinenza e collegamenti usando i vettori salvati (non serve scaricare di nuovo il motore)
 function rank(doc, st) {
   st.rel = {};
-  const q = st.qv ? unpack(st.qv) : null, sv = (st.sv || []).map(unpack);
+  // senza contesto scritto si usa il vettore del tema calcolato dalla ricerca del mattino
+  const q = st.qv ? unpack(st.qv) : doc?.topic?.qv ? unpack(doc.topic.qv) : null, sv = st.qv ? (st.sv || []).map(unpack) : [];
   const items = allItems(doc, st);
+  const terms = topicTerms(st);
+  // percentuale di pertinenza: significato (se il motore ha letto il contesto) + parole chiave presenti
   const raw = items.map((it) => {
-    const v = vecOf(it), hits = kwHits(it, st.kw);
-    let s = 0, best = -1, bs = -1;
+    const v = vecOf(it), hits = kwHits(it, st.kw), ks = kwScore(it, terms);
+    let sem = null, best = -1, bs = -1;
     if (q && v) {
-      s = dot(q, v);
+      const s0 = dot(q, v);
       sv.forEach((x, k) => { const d = dot(x, v); if (d > bs) { bs = d; best = k; } });
-      s = 0.6 * s + 0.4 * bs;
+      sem = clamp01((0.6 * s0 + 0.4 * (best >= 0 ? bs : s0) - 0.75) / 0.13);
     }
-    s += Math.min(hits.length, 3) * 0.012;
-    return { it, s, best, hits };
+    const p = Math.round(100 * (sem == null ? ks.k : 0.75 * sem + 0.25 * ks.k));
+    return { it, s: p, best, hits };
   });
-  if (!q) { raw.forEach((r) => { if (r.hits.length) st.rel[r.it.id] = { punteggio: null, hits: r.hits }; }); return; }
-  const xs = raw.map((r) => r.s), lo = Math.min(...xs), hi = Math.max(...xs);
-  raw.forEach((r) => {
-    const p = hi > lo ? Math.round(((r.s - lo) / (hi - lo)) * 100) : 50;
-    st.rel[r.it.id] = { punteggio: p, frase: r.best >= 0 ? st.sents[r.best] : "", hits: r.hits };
-  });
+  raw.forEach((r) => { st.rel[r.it.id] = { punteggio: r.s, frase: r.best >= 0 ? st.sents?.[r.best] || "" : "", hits: r.hits }; });
+  if (!st.qv) return;
   // riepilogo per "Cosa ha capito l'app"
   const top = raw.slice().sort((a, b) => b.s - a.s);
   const top15 = top.slice(0, 15);
@@ -249,7 +263,7 @@ async function liveSearch() {
     $("bStep").textContent = "Cerco notizie da fonti autorevoli…";
     try {
       if (!TRUSTED) TRUSTED = (await getData("sources.json")).trusted_news_domains;
-      const gt = [...new Set([...ip.it.filter((t) => t.includes(" ")).slice(0, 3), ...ip.en.slice(0, 4), ...terms])].filter((t) => t.length > 3).slice(0, 10);
+      const gt = topicTerms(st).filter((t) => t.length > 3).slice(0, 10);
       const gq = "(" + gt.map((t) => `"${t.replace(/"/g, "")}"`).join(" OR ") + ") (sourcelang:italian OR sourcelang:english)";
       const r = await fetch("https://api.gdeltproject.org/api/v2/doc/doc?" + new URLSearchParams({ query: gq, mode: "artlist", format: "json", maxrecords: "75", timespan: "1month", sort: "datedesc" }));
       const j = await r.json();
@@ -304,7 +318,10 @@ async function liveSearch() {
     }
   } catch (e) { errors.push("trial"); console.warn(e); }
   }
-  return { out, errors, used };
+  // scarta i risultati che non contengono nessuna parola chiave dell'argomento
+  const tt = topicTerms(st), n0 = out.length;
+  const kept = tt.length ? out.filter((i) => kwScore(i, tt).n > 0) : out;
+  return { out: kept, errors, used, dropped: n0 - kept.length };
 }
 function catOf(t) {
   const rx = [["bci", /brain[- ]computer|\bbci\b|neuroprosthe/], ["stim", /stimulat|neuromodulat|epidural|transcutaneous/], ["exo", /exoskelet|robot/], ["cell", /stem cell|ipsc|cell therap|transplant/], ["drug", /antibod|drug|molecul|peptide|inhibitor|hydrogel|scaffold/], ["riab", /rehabilit|training|exercise|gait/]];
@@ -315,8 +332,25 @@ async function searchNow() {
   if (busy || !cur) return;
   setBusy(true, "Ricerca in corso: può volerci qualche secondo", "se");
   try {
-    const { out, errors, used } = await liveSearch();
-    cur.st.found = out.concat(cur.st.found).slice(0, 80);
+    const st = cur.st;
+    // parole chiave anche in inglese, per cercare nelle fonti internazionali
+    const key = st.kw.join("|");
+    if (st.kwEnKey !== key && st.kw.length && Lx.canTranslate("it", "en")) {
+      $("bStep").textContent = "Traduco le parole chiave in inglese…";
+      try { st.kwEn = (await Lx.translate(st.kw, "it", "en")).map((x) => x.replace(/[.!?]+$/, "").trim()).filter((x) => x && x.length < 60); st.kwEnKey = key; } catch (x) { console.warn(x); }
+    }
+    const { out, errors, used, dropped } = await liveSearch();
+    // toglie anche le notizie fuori tema trovate nelle ricerche precedenti
+    const tt = topicTerms(st);
+    if (tt.length) st.found = st.found.filter((i) => kwScore(i, tt).n > 0);
+    st.found = out.concat(st.found).slice(0, 80);
+    // le notizie nuove arrivano già nella lingua scelta
+    const toTr = out.filter((i) => needsTr(i) && Lx.canTranslate(langOf(i), S.lang));
+    for (let k = 0; k < toTr.length; k++) {
+      $("bStep").textContent = `Traduco le notizie trovate: ${k + 1} di ${toTr.length}`;
+      try { await translateItem(toTr[k]); } catch (x) { console.warn(x); break; }
+    }
+    const noDict = out.some((i) => needsTr(i));
     if (cur.st.qv && out.length) {
       $("bStep").textContent = "Collego le notizie al tuo contesto…";
       try { await engine(); await ensureVectors(); } catch { /* senza motore: si ordina per parole chiave */ }
@@ -324,7 +358,7 @@ async function searchNow() {
     rank(cur.doc, cur.st);
     save();
     const msg = (used.length ? `Ho cercato con: ${used.slice(0, 6).join(", ")}. ` : "") + (out.length ? (out.length === 1 ? 'Trovata 1 nuova notizia, segnata "Trovata ora".' : `Trovate ${out.length} nuove notizie, segnate "Trovata ora".`) : "Nessuna novità rispetto alla ricerca di stamattina.");
-    setBusy(false, msg + (errors.length ? ` Alcune fonti non hanno risposto (${errors.join(", ")}).` : ""));
+    setBusy(false, msg + (dropped ? ` Scartati ${dropped} risultati fuori tema.` : "") + (errors.length ? ` Alcune fonti non hanno risposto (${errors.join(", ")}).` : "") + (noDict ? " Per averle in italiano scarica il dizionario inglese → italiano in Home → Impostazioni." : ""));
     render();
   } catch (e) {
     console.error(e);
@@ -403,7 +437,7 @@ function card(i, hl) {
   const linked = (i.rel || []).map((id) => P.find((x) => x.id === id)).filter((x) => x && !S.del.includes(x.id));
   const ev = EV[i.ev] || EV.n;
   return `<article class="card${hl ? " top1" : ""}${rd ? " isread" : ""}" id="n-${esc(i.id)}" data-id="${esc(i.id)}">
-<h3 style="margin:0"><button type="button" class="head" data-a="open" aria-expanded="${open}"><span style="flex:1;display:block"><span class="meta">${rd ? "" : '<span class="unread-dot" aria-hidden="true"></span><strong style="color:var(--acc)">Da leggere</strong>'}${hl ? '<span class="pin">Novità principale</span>' : ""}${i.found ? '<span class="found">Trovata ora</span>' : ""}${relW ? `<span class="rel">${relW} · ${r.punteggio}/100</span>` : ""}<span class="tag ${ev[0]}">${ev[1]}</span><span>${esc(i.kind === "trial" ? "Trial" : CAT[i.cat] || "Altro")}</span>${i.country ? `<span>${esc(i.country)}</span>` : ""}<span>${fmt(i.date)}</span></span><span style="display:block;font-size:20px;margin-top:6px">${esc(shown(i).title)}</span></span><span class="chev" aria-hidden="true">⌄</span></button></h3>
+<h3 style="margin:0"><button type="button" class="head" data-a="open" aria-expanded="${open}"><span style="flex:1;display:block"><span class="meta">${rd ? "" : '<span class="unread-dot" aria-hidden="true"></span><strong style="color:var(--acc)">Da leggere</strong>'}${hl ? '<span class="pin">Novità principale</span>' : ""}${i.found ? '<span class="found">Trovata ora</span>' : ""}<span class="tag ${ev[0]}">${ev[1]}</span><span>${esc(i.kind === "trial" ? "Trial" : CAT[i.cat] || "Altro")}</span>${i.country ? `<span>${esc(i.country)}</span>` : ""}<span>${fmt(i.date)}</span></span><span class="ttl"><span>${esc(shown(i).title)}</span>${r?.punteggio != null ? `<span class="pct ${r.punteggio >= 70 ? "hi" : r.punteggio >= 40 ? "mid" : "lo"}" title="${relW}">${r.punteggio}%</span>` : ""}</span></span><span class="chev" aria-hidden="true">⌄</span></button></h3>
 ${open ? `<div class="body">${i.title_orig && i.title_orig !== i.title && !S.orig[i.id] ? `<p class="orig">Titolo originale: ${esc(i.title_orig)}</p>` : ""}${shown(i).sum ? `<p>${esc(shown(i).sum)}</p>` : ""}
 ${i.status ? `<p><strong>${esc(i.status)}</strong>${i.phase ? " · " + esc(i.phase) : ""}${i.countries?.length ? " · Paesi: " + esc(i.countries.slice(0, 8).join(", ")) : ""}</p>` : ""}
 ${r?.frase || r?.hits?.length ? `<div class="why"><strong>Perché ti riguarda</strong>${r.frase ? `È vicina a quello che hai scritto: «${esc(r.frase)}».` : ""}${r.hits?.length ? ` Contiene le tue parole chiave: ${esc(r.hits.join(", "))}.` : ""}</div>` : ""}
