@@ -436,7 +436,7 @@ def article_text(url):
 
 def fill_news(items, limit=40):
     """Per le notizie da Google News: indirizzo vero dell'articolo e un'anteprima del testo."""
-    todo = [i for i in items if i["kind"] == "notizia" and not i.get("fetched") and not i.get("curated")][:limit]
+    todo = [i for i in items if i["kind"] == "notizia" and (not i.get("fetched") or "news.google.com" in i["url"]) and not i.get("curated")][:limit]
     if not todo:
         return
     try:
@@ -454,6 +454,7 @@ def fill_news(items, limit=40):
                     url = r["decoded_url"]
             if "news.google.com" in url:
                 continue
+            i["url"] = url  # anche se il sito non si lascia leggere, il link porta all'articolo vero
             final, text = article_text(url)
             i["url"] = final or url
             if text and len(text) > len(i.get("sum_orig") or ""):
