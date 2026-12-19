@@ -159,3 +159,4 @@ textarea{width:100%;font:16px/1.5 Inter,sans-serif;padding:12px;border-radius:10
 .pct{flex:none;font-size:14px;font-weight:700;padding:3px 8px;border-radius:99px;margin-top:3px;background:#eceff3;color:#4a5363}
 .pct.hi{background:#dff3e6;color:#17663a}.pct.mid{background:#fdf0d5;color:#8a5a00}
 .grp{font-size:16px;margin:22px 0 10px;display:flex;gap:8px;align-items:center}.grp span{font-size:13px;background:#eceff3;color:#4a5363;border-radius:99px;padding:2px 8px}
+.sumtxt{white-space:pre-line}

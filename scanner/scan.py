@@ -354,6 +354,16 @@ def translate(texts):
     return out
 
 
+def translate_paras(texts):
+    """Traduce testi di più paragrafi un paragrafo alla volta, per non perderne pezzi."""
+    parts = [t.split("\n\n") for t in texts]
+    flat = translate([p for ps in parts for p in ps])
+    it, out = iter(flat), []
+    for ps in parts:
+        out.append("\n\n".join(next(it) for _ in ps))
+    return out
+
+
 def embedder():
     if "emb" not in _models:
         from sentence_transformers import SentenceTransformer
@@ -396,13 +406,72 @@ def meaning(it, medical=True):
     return "Notizia da una fonte giornalistica o istituzionale autorevole. Apri il sito per i dettagli e verifica sempre con il tuo medico."
 
 
+def article_text(url):
+    """Scarica la pagina dell'articolo e ne prende la descrizione e l'inizio del testo (per l'anteprima)."""
+    from selectolax.lexbor import LexborHTMLParser as HTMLParser
+    req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/131 Mobile Safari/537.36", "Accept": "text/html"})
+    with urllib.request.urlopen(req, timeout=25) as r:
+        final = r.geturl()
+        html = r.read(1_500_000).decode(r.headers.get_content_charset() or "utf-8", "replace")
+    doc = HTMLParser(html)
+    desc = ""
+    for sel in ('meta[property="og:description"]', 'meta[name="description"]', 'meta[name="twitter:description"]'):
+        n = doc.css_first(sel)
+        if n and (n.attributes.get("content") or "").strip():
+            desc = clean(n.attributes["content"])
+            break
+    for bad in doc.css("script,style,nav,header,footer,aside,form,figure,noscript"):
+        bad.decompose()
+    root = doc.css_first("article") or doc.css_first("main") or doc.body
+    paras = [clean(p.text()) for p in (root.css("p") if root else [])]
+    paras = [p for p in paras if len(p) > 80 and not re.search(r"cookie|subscribe|abbonati|newsletter|sign up|accedi", p, re.I)]
+    text = desc
+    for p in paras:
+        if len(text) > 500:
+            break
+        if p[:60] not in text:
+            text = (text + "\n\n" + p).strip()
+    return final, text[:900]
+
+
+def fill_news(items, limit=40):
+    """Per le notizie da Google News: indirizzo vero dell'articolo e un'anteprima del testo."""
+    todo = [i for i in items if i["kind"] == "notizia" and not i.get("fetched") and not i.get("curated")][:limit]
+    if not todo:
+        return
+    try:
+        from googlenewsdecoder import gnewsdecoder
+    except Exception as e:  # noqa: BLE001
+        log("decoder Google News non disponibile:", e)
+        gnewsdecoder = None
+    for i in todo:
+        i["fetched"] = True
+        url = i["url"]
+        try:
+            if "news.google.com" in url and gnewsdecoder:
+                r = gnewsdecoder(url, interval=1)
+                if r.get("success") and r.get("decoded_url"):
+                    url = r["decoded_url"]
+            if "news.google.com" in url:
+                continue
+            final, text = article_text(url)
+            i["url"] = final or url
+            if text and len(text) > len(i.get("sum_orig") or ""):
+                i["sum_orig"] = text
+                # va ritradotto e ricalcolato con il testo nuovo
+                for k in ("title", "sum", "e", "you"):
+                    i.pop(k, None)
+        except Exception as e:  # noqa: BLE001
+            log("articolo non letto:", url[:90], repr(e)[:120])
+
+
 def enrich(items, videos, medical=True):
     """Traduce in italiano, scrive 'cosa significa', calcola i vettori di significato e i collegamenti."""
     todo = [i for i in items if "title" not in i or i.get("untranslated")]
     en = [i for i in todo if i.get("lang") == "en"]
     try:
         titles = translate([i["title_orig"] for i in en])
-        sums = translate([i["sum_orig"] for i in en if i.get("sum_orig")])
+        sums = translate_paras([i["sum_orig"] for i in en if i.get("sum_orig")])
         si = iter(sums)
         for i, t in zip(en, titles):
             i["title"] = t
@@ -491,6 +560,7 @@ def main():
         keep = sorted([i for i in keep[:MAX_ITEMS] if i["id"] not in drop], key=lambda i: i.get("date") or "", reverse=True)
         vids = sorted(videos.values(), key=lambda v: v.get("date") or "", reverse=True)[:60]
         try:
+            fill_news(keep)
             enrich(keep, vids, t.get("medical", True))
         except Exception as e:  # noqa: BLE001
             log("motore non disponibile, salvo senza traduzione/vettori:", repr(e))

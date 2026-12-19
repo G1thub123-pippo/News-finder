@@ -3,3 +3,5 @@ sentence-transformers>=5,<7
 transformers>=4.45,<6
 sentencepiece
 sacremoses
+googlenewsdecoder>=0.2,<1
+selectolax>=0.4
