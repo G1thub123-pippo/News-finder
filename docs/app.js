@@ -1,4 +1,4 @@
-// News finder: app gratuita e indipendente.
+// News finder.
 // I dati arrivano da data/*.json, aggiornati ogni mattina dalla ricerca automatica (scanner/scan.py).
 // Il motore che capisce il contesto gira sul telefono (Transformers.js + multilingual-e5-small):
 // niente servizi a pagamento, e la descrizione scritta dall'utente non lascia il dispositivo.
