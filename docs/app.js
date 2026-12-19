@@ -669,7 +669,7 @@ async function checkUpdate(force) {
   if (!NATIVE && !force) return;
   try {
     const last = +(localStorage.getItem("nf-upcheck") || 0);
-    if (!force && Date.now() - last < 15 * 6e4 && !localStorage.getItem("nf-upnew")) return;
+    if (!force && Date.now() - last < 2 * 6e4 && !localStorage.getItem("nf-upnew")) return;
     const mine = await myBuild();
     const rel = await (await fetch("https://api.github.com/repos/G1thub123-pippo/News-finder/releases/latest")).json();
     const latest = +String(rel.tag_name || "").split(".").pop();
