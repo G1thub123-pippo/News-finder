@@ -31,7 +31,7 @@ const fmt = (d) => { const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(d || ""); return 
 const slug = (s) => s.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "argomento";
 
 // ---------------------------------------------------------------- state (solo su questo dispositivo)
-const base = { del: [], arch: [], read: [], open: [], deep: [], topics: {}, local: [], hidden: [], tr: {}, lang: "it" };
+const base = { del: [], arch: [], read: [], open: [], deep: [], topics: {}, local: [], hidden: [], tr: {}, orig: {}, lang: "it" };
 let S;
 try { S = Object.assign(structuredClone(base), JSON.parse(localStorage.getItem(KEY) || "{}")); } catch { S = structuredClone(base); }
 const save = () => { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch { /* pieno o non disponibile */ } };
@@ -326,7 +326,6 @@ async function searchNow() {
     const msg = (used.length ? `Ho cercato con: ${used.slice(0, 6).join(", ")}. ` : "") + (out.length ? (out.length === 1 ? 'Trovata 1 nuova notizia, segnata "Trovata ora".' : `Trovate ${out.length} nuove notizie, segnate "Trovata ora".`) : "Nessuna novità rispetto alla ricerca di stamattina.");
     setBusy(false, msg + (errors.length ? ` Alcune fonti non hanno risposto (${errors.join(", ")}).` : ""));
     render();
-    bgTranslate();
   } catch (e) {
     console.error(e);
     setBusy(false, "La ricerca non è riuscita. Riprova tra poco.");
@@ -405,14 +404,14 @@ function card(i, hl) {
   const ev = EV[i.ev] || EV.n;
   return `<article class="card${hl ? " top1" : ""}${rd ? " isread" : ""}" id="n-${esc(i.id)}" data-id="${esc(i.id)}">
 <h3 style="margin:0"><button type="button" class="head" data-a="open" aria-expanded="${open}"><span style="flex:1;display:block"><span class="meta">${rd ? "" : '<span class="unread-dot" aria-hidden="true"></span><strong style="color:var(--acc)">Da leggere</strong>'}${hl ? '<span class="pin">Novità principale</span>' : ""}${i.found ? '<span class="found">Trovata ora</span>' : ""}${relW ? `<span class="rel">${relW} · ${r.punteggio}/100</span>` : ""}<span class="tag ${ev[0]}">${ev[1]}</span><span>${esc(i.kind === "trial" ? "Trial" : CAT[i.cat] || "Altro")}</span>${i.country ? `<span>${esc(i.country)}</span>` : ""}<span>${fmt(i.date)}</span></span><span style="display:block;font-size:20px;margin-top:6px">${esc(shown(i).title)}</span></span><span class="chev" aria-hidden="true">⌄</span></button></h3>
-${open ? `<div class="body">${i.title_orig && i.title_orig !== i.title ? `<p class="orig">Titolo originale: ${esc(i.title_orig)}</p>` : ""}${shown(i).sum ? `<p>${esc(shown(i).sum)}</p>` : ""}
+${open ? `<div class="body">${i.title_orig && i.title_orig !== i.title && !S.orig[i.id] ? `<p class="orig">Titolo originale: ${esc(i.title_orig)}</p>` : ""}${shown(i).sum ? `<p>${esc(shown(i).sum)}</p>` : ""}
 ${i.status ? `<p><strong>${esc(i.status)}</strong>${i.phase ? " · " + esc(i.phase) : ""}${i.countries?.length ? " · Paesi: " + esc(i.countries.slice(0, 8).join(", ")) : ""}</p>` : ""}
 ${r?.frase || r?.hits?.length ? `<div class="why"><strong>Perché ti riguarda</strong>${r.frase ? `È vicina a quello che hai scritto: «${esc(r.frase)}».` : ""}${r.hits?.length ? ` Contiene le tue parole chiave: ${esc(r.hits.join(", "))}.` : ""}</div>` : ""}
 ${linked.length ? `<p class="links">Collegata a: ${linked.map((x) => `<a href="#${esc(cur.meta.id)}" data-go="${esc(x.id)}">${esc(x.title)}</a>`).join(" · ")}</p>` : ""}
 <div class="you"><strong>Cosa significa per te</strong>${esc(i.you)}</div><p class="note">${i.orig ? "Pubblicato da " + esc(i.orig) + " · " : ""}Fonte: ${esc(i.site)}</p>
 <div class="acts">
 <button class="btn sm" data-a="deep" aria-expanded="${deep}">${deep ? "Chiudi approfondimento" : "Approfondisci"}</button>
-${needsTr(i) ? `<button class="btn sm" data-a="tr">Traduci in ${esc(Lx.LANGS[S.lang])}</button>` : ""}
+${foreign(i) ? (isTrView(i) ? `<button class="btn sm" data-a="orig">Lingua originale</button>` : `<button class="btn sm" data-a="tr">Traduci questa notizia</button>`) : ""}
 ${okUrl(i.url) && i.kind !== "trial" ? `<button class="btn sm" data-a="reader">Leggi la pagina tradotta</button>` : ""}
 ${okUrl(i.url) ? `<a class="btn sm" href="${esc(i.url)}" target="_blank" rel="noopener">Vai al sito ↗</a><button class="btn sm" data-a="share">Condividi</button>` : ""}
 <button class="btn sm" data-a="read">${rd ? "Segna come non letta" : "Segna come letta"}</button>
@@ -463,7 +462,12 @@ function filters() {
   $("sort").value = sort;
 }
 
-function render() { if (!cur) return; stats(); filters(); list(); }
+function render() {
+  if (!cur) return; stats(); filters(); list();
+  const f = live(cur.doc, cur.st).filter(foreign);
+  $("trBar").hidden = !f.length;
+  $("trAll").disabled = trRun;
+}
 
 async function route() {
   const id = decodeURIComponent(location.hash.slice(1));
@@ -483,7 +487,6 @@ async function route() {
   document.querySelectorAll(".views button").forEach((x) => x.setAttribute("aria-pressed", x.dataset.v === "news"));
   rank(doc, st);
   render();
-  bgTranslate();
 }
 
 // ---------------------------------------------------------------- busy / toast
@@ -577,9 +580,12 @@ $("list").addEventListener("click", async (e) => {
   const id = b.closest(".card").dataset.id, a = b.dataset.a, it = allItems(cur.doc, cur.st).find((i) => i.id === id);
   if (a === "open") {
     toggle(S.open, id); if (S.open.includes(id) && !S.read.includes(id)) S.read.push(id);
-    if (S.open.includes(id) && needsTr(it) && Lx.canTranslate(langOf(it), S.lang)) { save(); render(); try { await translateItem(it); } catch (x) { console.warn(x); } }
   }
-  if (a === "tr") { b.disabled = true; b.innerHTML = '<span class="spin" aria-hidden="true"></span>Traduco…'; try { await translateItem(it); } catch (x) { console.warn(x); toast("Traduzione non riuscita", null); } }
+  if (a === "tr") {
+    delete S.orig[id];
+    if (needsTr(it)) { b.disabled = true; b.innerHTML = '<span class="spin" aria-hidden="true"></span>Traduco…'; try { await translateItem(it); } catch (x) { console.warn(x); toast("Traduzione non riuscita", null); } }
+  }
+  if (a === "orig") S.orig[id] = true;
   if (a === "reader") { openReader(it); return; }
   if (a === "deep") toggle(S.deep, id);
   if (a === "read") toggle(S.read, id);
@@ -641,7 +647,13 @@ $("upClose").addEventListener("click", () => { $("upbar").hidden = true; localSt
 
 // ---------------------------------------------------------------- lingua, dizionari, lettore
 const langOf = (i) => (i.untranslated || i.found) ? (i.lang || "en") : "it";
-function shown(i) { const t = S.tr[i.id]; return t && t.lang === S.lang ? t : { title: i.title, sum: i.sum }; }
+function shown(i) {
+  if (S.orig[i.id]) return { title: i.title_orig || i.title, sum: i.sum_orig || i.sum };
+  const t = S.tr[i.id]; return t && t.lang === S.lang ? t : { title: i.title, sum: i.sum };
+}
+// la notizia esiste in un'altra lingua (originale straniero, oppure tradotta dalla ricerca del mattino)
+const foreign = (i) => langOf(i) !== S.lang || !!(i.title_orig && i.title_orig !== i.title);
+const isTrView = (i) => foreign(i) && !S.orig[i.id] && !needsTr(i);
 function needsTr(i) { return langOf(i) !== S.lang && S.tr[i.id]?.lang !== S.lang; }
 
 function dicts() {
@@ -650,7 +662,7 @@ function dicts() {
   $("dicts").innerHTML = pairs.map((p) => `<div class="dict"><span><strong>${esc(Lx.pairName(p))}</strong><br><span class="note">${p === "it-en" && !Lx.neededFor(S.lang).includes(p) ? "Serve alla ricerca per capire meglio quello che scrivi" : "Per leggere le notizie in " + esc(Lx.LANGS[S.lang])}</span></span>
 ${Lx.hasDict(p) ? `<span><span class="ok">Scaricato</span> <button type="button" class="btn sm" data-rm="${p}">Elimina</button></span>` : `<button type="button" class="btn sm pri" data-dl="${p}">Scarica (~130 MB)</button>`}</div>`).join("");
 }
-$("lang").addEventListener("change", (e) => { S.lang = e.target.value; save(); dicts(); if (cur) { render(); bgTranslate(); } });
+$("lang").addEventListener("change", (e) => { S.lang = e.target.value; save(); dicts(); if (cur) render(); });
 $("dicts").addEventListener("click", async (e) => {
   const d = e.target.closest("[data-dl]"), r = e.target.closest("[data-rm]");
   if (r) { await Lx.removeDict(r.dataset.rm); dicts(); toast("Dizionario eliminato", null); return; }
@@ -664,13 +676,15 @@ $("dicts").addEventListener("click", async (e) => {
   dicts();
 });
 
-// traduce in sottofondo tutte le notizie dell'argomento che sono in un'altra lingua
+// "Traduci tutto": traduce tutte le notizie dell'argomento che sono in un'altra lingua
 let trRun = false;
-async function bgTranslate() {
+async function translateAll() {
   if (trRun || !cur || busy) return;
   const my = cur, L = Lx.LANGS[S.lang] || S.lang;
+  live(cur.doc, cur.st).forEach((i) => delete S.orig[i.id]);
+  save(); render();
   const need = live(cur.doc, cur.st).filter(needsTr);
-  if (!need.length) return;
+  if (!need.length) { $("aiState").textContent = `Tutte le notizie sono in ${L}.`; return; }
   const todo = need.filter((i) => Lx.canTranslate(langOf(i), S.lang));
   const miss = [...new Set(need.filter((i) => !Lx.canTranslate(langOf(i), S.lang)).flatMap((i) => (Lx.pathFor(langOf(i), S.lang) || []).filter((p) => !Lx.hasDict(p))))];
   if (!todo.length) {
@@ -737,3 +751,10 @@ $("rdClose").addEventListener("click", closeReader);
 addEventListener("keydown", (e) => { if (e.key === "Escape" && !$("reader").hidden) closeReader(); });
 
 (async () => { await loadIndex(); route(); checkUpdate(); })();
+
+$("trAll").addEventListener("click", translateAll);
+$("origAll").addEventListener("click", () => {
+  if (!cur) return;
+  live(cur.doc, cur.st).filter(foreign).forEach((i) => { S.orig[i.id] = true; });
+  save(); render(); $("aiState").textContent = "Notizie mostrate nella lingua originale.";
+});

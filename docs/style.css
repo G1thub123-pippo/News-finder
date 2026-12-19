@@ -154,3 +154,4 @@ textarea{width:100%;font:16px/1.5 Inter,sans-serif;padding:12px;border-radius:10
 .dict .ok{color:var(--ok);font-weight:600}
 #lang{width:100%}
 .btn.danger{color:#b3261e;border-color:#b3261e}
+.trbar{display:flex;gap:8px;flex-wrap:wrap;width:100%}
