@@ -464,7 +464,7 @@ ${deep ? `<div class="deep">
 function list() {
   $("vSet").hidden = view !== "set"; $("vList").hidden = view === "set";
   $("filters").hidden = view === "video" || view === "set";
-  if (view === "set") { kw(); ctx(); $("desc").value = cur.st.desc || ""; document.querySelectorAll("[data-src]").forEach((c) => { c.checked = cur.st.src[c.dataset.src] !== false; }); return; }
+  if (view === "set") { kw(); ctx(); $("minPct").value = cur.st.minPct || 0; $("minPctV").textContent = (cur.st.minPct || 0) + "%"; $("desc").value = cur.st.desc || ""; document.querySelectorAll("[data-src]").forEach((c) => { c.checked = cur.st.src[c.dataset.src] !== false; }); return; }
   const { doc, st } = cur;
   if (view === "video") {
     const vids = (st.src.video ? doc?.videos || [] : []).slice().sort((a, b) => String(b.date).localeCompare(a.date));
@@ -475,18 +475,30 @@ function list() {
     return;
   }
   const q = $("q").value.trim().toLowerCase();
+  let lowN = 0;
   const sc = (i) => st.rel?.[i.id]?.punteggio ?? (st.rel?.[i.id]?.hits?.length ? 50 + st.rel[i.id].hits.length : -1);
   const rows = allItems(doc, st).filter((i) => !S.del.includes(i.id) && (view === "arch") === S.arch.includes(i.id) &&
     (cat === "all" || (cat === "trial" ? i.kind === "trial" : i.cat === cat && i.kind !== "trial")) &&
     (country === "all" || i.country === country || (i.countries || []).includes(country)) &&
     (!st.onlyKw || kwHits(i, st.kw).length) &&
+    (view !== "news" || !st.minPct || (st.rel?.[i.id]?.punteggio ?? 100) >= st.minPct || (lowN++, false)) &&
     (!q || [i.title, i.title_orig, i.sum, (i.people || []).join(" "), (i.tags || []).join(" ")].join(" ").toLowerCase().includes(q)))
     .sort((a, b) => { const d = String(b.date).localeCompare(a.date), ra = S.read.includes(a.id), rb = S.read.includes(b.id);
       return sort === "rel" ? sc(b) - sc(a) || d : sort === "unread" ? (ra - rb) || d : sort === "read" ? (rb - ra) || d : d; });
   const plain = view === "news" && cat === "all" && country === "all" && !q;
-  const shown = rows.slice(0, 150);
-  $("list").innerHTML = shown.length ? shown.map((i, n) => card(i, plain && n === 0)).join("") + (rows.length > shown.length ? `<p class="note">Mostrate le prime 150 di ${rows.length}. Usa i filtri o la ricerca per vedere le altre.</p>` : "")
-    : `<div class="empty">${view === "arch" ? "L'archivio è vuoto. Usa Archivia su una notizia per conservarla qui." : allItems(doc, st).length ? "Nessuna notizia con questi filtri." : "Ancora nessuna notizia. Premi Cerca novità adesso."}</div>`;
+  const vis = rows.slice(0, 150);
+  // gruppi per data della notizia
+  const age = (i) => { const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(i.date || ""); return m ? (Date.now() - new Date(+m[1], m[2] - 1, +m[3])) / 864e5 : null; };
+  const G = [["Recenti · ultimi 2 mesi", (d) => d != null && d <= 61], ["Da 2 a 6 mesi fa", (d) => d != null && d > 61 && d <= 183], ["Più di 6 mesi fa", (d) => d != null && d > 183], ["Senza data", (d) => d == null]];
+  let n = 0;
+  const html = G.map(([label, f]) => {
+    const g = vis.filter((i) => f(age(i)));
+    if (!g.length) return "";
+    return `<h2 class="grp">${label} <span>${g.length}</span></h2>` + g.map((i) => card(i, plain && n++ === 0)).join("");
+  }).join("");
+  const lowNote = lowN ? `<p class="note">${lowN === 1 ? "1 notizia è nascosta perché" : lowN + " notizie sono nascoste perché"} sotto il ${st.minPct}% di pertinenza. Puoi cambiare la soglia in Impostazioni argomento.</p>` : "";
+  $("list").innerHTML = vis.length ? html + (rows.length > vis.length ? `<p class="note">Mostrate le prime 150 di ${rows.length}. Usa i filtri o la ricerca per vedere le altre.</p>` : "") + lowNote
+    : `<div class="empty">${view === "arch" ? "L'archivio è vuoto. Usa Archivia su una notizia per conservarla qui." : allItems(doc, st).length ? "Nessuna notizia con questi filtri." : "Ancora nessuna notizia. Premi Cerca novità adesso."}</div>` + lowNote;
 }
 
 function filters() {
@@ -792,3 +804,5 @@ $("origAll").addEventListener("click", () => {
   live(cur.doc, cur.st).filter(foreign).forEach((i) => { S.orig[i.id] = true; });
   save(); render(); $("aiState").textContent = "Notizie mostrate nella lingua originale.";
 });
+
+$("minPct").addEventListener("input", (e) => { if (!cur) return; cur.st.minPct = +e.target.value; $("minPctV").textContent = e.target.value + "%"; save(); });
