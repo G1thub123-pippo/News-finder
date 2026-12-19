@@ -471,7 +471,7 @@ function card(i, hl) {
   const ev = EV[i.ev] || EV.n;
   return `<article class="card${hl ? " top1" : ""}${rd ? " isread" : ""}" id="n-${esc(i.id)}" data-id="${esc(i.id)}">
 <h3 style="margin:0"><button type="button" class="head" data-a="open" aria-expanded="${open}"><span style="flex:1;display:block"><span class="meta">${rd ? "" : '<span class="unread-dot" aria-hidden="true"></span><strong style="color:var(--acc)">Da leggere</strong>'}${hl ? '<span class="pin">Novità principale</span>' : ""}${i.found ? '<span class="found">Trovata ora</span>' : ""}<span class="tag ${ev[0]}">${ev[1]}</span><span>${esc(i.kind === "trial" ? "Trial" : CAT[i.cat] || "Altro")}</span>${i.country ? `<span>${esc(i.country)}</span>` : ""}<span>${fmt(i.date)}</span></span><span class="ttl"><span>${esc(shown(i).title)}</span>${r?.punteggio != null ? `<span class="pct ${r.punteggio >= 70 ? "hi" : r.punteggio >= 40 ? "mid" : "lo"}" title="${relW}">${r.punteggio}%</span>` : ""}</span></span><span class="chev" aria-hidden="true">⌄</span></button></h3>
-${open ? `<div class="body">${i.title_orig && i.title_orig !== i.title && !S.orig[i.id] ? `<p class="orig">Titolo originale: ${esc(i.title_orig)}</p>` : ""}${shown(i).sum ? `<p class="sumtxt">${esc(shown(i).sum)}</p>` : okUrl(i.url) && i.kind !== "trial" ? `<p><button class="btn sm pri" data-a="reader">Leggi l'articolo qui, tradotto</button></p>` : ""}
+${open ? `<div class="body">${i.title_orig && i.title_orig !== i.title && !S.orig[i.id] ? `<p class="orig">Titolo originale: ${esc(i.title_orig)}</p>` : ""}${shown(i).sum ? `<p class="sumtxt">${esc(shown(i).sum)}</p>` : ""}${okUrl(i.url) && i.kind !== "trial" ? `<p><button class="btn pri" data-a="reader">Leggi tutta la notizia</button></p>` : ""}
 ${i.status ? `<p><strong>${esc(i.status)}</strong>${i.phase ? " · " + esc(i.phase) : ""}${i.countries?.length ? " · Paesi: " + esc(i.countries.slice(0, 8).join(", ")) : ""}</p>` : ""}
 ${r?.frase || r?.hits?.length ? `<div class="why"><strong>Perché ti riguarda</strong>${r.frase ? `È vicina a quello che hai scritto: «${esc(r.frase)}».` : ""}${r.hits?.length ? ` Contiene le tue parole chiave: ${esc(r.hits.join(", "))}.` : ""}</div>` : ""}
 ${linked.length ? `<p class="links">Collegata a: ${linked.map((x) => `<a href="#${esc(cur.meta.id)}" data-go="${esc(x.id)}">${esc(x.title)}</a>`).join(" · ")}</p>` : ""}
@@ -479,7 +479,7 @@ ${linked.length ? `<p class="links">Collegata a: ${linked.map((x) => `<a href="#
 <div class="acts">
 <button class="btn sm" data-a="deep" aria-expanded="${deep}">${deep ? "Chiudi approfondimento" : "Approfondisci"}</button>
 ${foreign(i) ? (isTrView(i) ? `<button class="btn sm" data-a="orig">Lingua originale</button>` : `<button class="btn sm" data-a="tr">Traduci questa notizia</button>`) : ""}
-${okUrl(i.url) && i.kind !== "trial" ? `<button class="btn sm" data-a="reader">Leggi la pagina tradotta</button>` : ""}
+
 ${okUrl(i.url) ? `<a class="btn sm" href="${esc(i.url)}" target="_blank" rel="noopener">Vai al sito ↗</a><button class="btn sm" data-a="share">Condividi</button>` : ""}
 <button class="btn sm" data-a="read">${rd ? "Segna come non letta" : "Segna come letta"}</button>
 <button class="btn sm" data-a="arch">${arch ? "Togli dall'archivio" : "Archivia"}</button>
@@ -600,8 +600,7 @@ $("bDelT").addEventListener("click", (e) => {
   delArm = 0; b.textContent = "Elimina questo argomento";
   const id = cur.meta.id, name = cur.meta.name, st = S.topics[id];
   const li = S.local.findIndex((t) => t.id === id), loc = li >= 0 ? S.local[li] : null;
-  if (loc) S.local.splice(li, 1); else S.hidden.push(id);
-  delete S.topics[id];
+  if (loc) { S.local.splice(li, 1); delete S.topics[id]; } else S.hidden.push(id); // gli argomenti automatici tengono contesto e parole chiave per il ripristino
   save();
   location.hash = "home";
   setTimeout(() => toast(`Argomento "${name}" eliminato`, () => {
@@ -799,10 +798,15 @@ async function openReader(i) {
   $("rdTitle").textContent = shown(i).title; $("rdText").innerHTML = ""; $("rdOrig").href = i.url;
   $("rdState").innerHTML = SPIN + "Apro la pagina…";
   let art;
-  try { const r = await fetch(i.url); art = Lx.extractArticle(await r.text()); } catch { art = null; }
+  try {
+    const r = await fetch(i.url, { headers: { "User-Agent": "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Mobile Safari/537.36", Accept: "text/html,application/xhtml+xml", "Accept-Language": "it,en;q=0.8" } });
+    art = r.ok ? Lx.extractArticle(await r.text()) : null;
+  } catch { art = null; }
   if (my !== rdAbort) return;
-  if (!art || !art.paras.length) {
-    $("rdState").textContent = NATIVE ? "Questa pagina non si lascia leggere qui. Aprila con il pulsante Pagina originale." : "Il lettore con traduzione funziona nell'app Android. Qui apri la pagina originale.";
+  if (!art || !art.paras.length || art.paras.join(" ").length < 400) {
+    // il sito non si lascia leggere (abbonamento, blocco dei programmi automatici): lo apro nel browser dentro l'app
+    if (NATIVE && window.Capacitor?.Plugins?.Browser) { closeReader(); toast("Questo sito non si lascia leggere qui: lo apro nel browser", null); window.Capacitor.Plugins.Browser.open({ url: i.url }).catch(() => {}); return; }
+    $("rdState").textContent = "Il lettore funziona nell'app Android. Qui apri la pagina originale.";
     return;
   }
   const src = Lx.detectLang(art.paras.join(" "));
