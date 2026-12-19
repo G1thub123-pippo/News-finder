@@ -19,7 +19,12 @@
 <div id="hHome">
 <h1>I tuoi argomenti</h1>
 <p class="lede">Ogni mattina l'app cerca in tutto il mondo, tiene solo fonti autorevoli e ti mostra cosa c'è di nuovo. Quello che scrivi resta sul tuo telefono.</p>
-<div class="acts hb"><a class="btn hbs" href="#impostazioni">Impostazioni</a></div>
+<div class="acts hb"><a class="btn hbs" href="#impostazioni">Impostazioni</a><a class="btn hbs" href="#manuale">Manuale</a></div>
+</div>
+<div id="hMan" hidden>
+<a class="back" href="#home">← Tutti gli argomenti</a>
+<h1>Manuale</h1>
+<p class="lede">Come usare News finder, passo per passo.</p>
 </div>
 <div id="hGen" hidden>
 <a class="back" href="#home">← Tutti gli argomenti</a>
@@ -39,6 +44,75 @@
 <main>
 <div id="vHome" class="wrap"><div class="topics" id="topics"></div></div>
 
+<div id="vMan" class="wrap manual" hidden>
+<nav class="sbox toc"><strong>Indice</strong><ol>
+<li><a href="#m-cos">Cos'è e come funziona</a></li><li><a href="#m-arg">Creare un argomento</a></li><li><a href="#m-not">Leggere le notizie</a></li>
+<li><a href="#m-cerca">Cercare novità adesso</a></li><li><a href="#m-pert">Pertinenza e contesto</a></li><li><a href="#m-tr">Traduzione</a></li>
+<li><a href="#m-set">Impostazioni dell'argomento</a></li><li><a href="#m-gen">Impostazioni generali</a></li><li><a href="#m-agg">Aggiornare l'app</a></li><li><a href="#m-faq">Domande frequenti</a></li></ol></nav>
+
+<section class="sbox" id="m-cos"><h2>1. Cos'è e come funziona</h2>
+<p>News finder cerca ogni giorno, in tutto il mondo, le novità sugli argomenti che ti interessano e tiene solo fonti autorevoli: testate giornalistiche serie, enti pubblici, università, riviste scientifiche e registri ufficiali.</p>
+<ul><li><strong>Ogni mattina</strong> una ricerca automatica aggiorna gli argomenti principali e traduce le notizie in italiano. Non devi fare nulla: le trovi aprendo l'app.</li>
+<li><strong>Quando vuoi</strong> puoi premere <em>Cerca novità adesso</em> per una ricerca immediata dal telefono.</li>
+<li><strong>Privacy:</strong> quello che scrivi (descrizioni, parole chiave, letture, archivio) resta solo sul tuo telefono.</li></ul></section>
+
+<section class="sbox" id="m-arg"><h2>2. Creare un argomento</h2>
+<ol><li>In Home, scorri fino al riquadro <em>Nuovo argomento</em>.</li>
+<li>Scrivi il <strong>nome</strong> (es. "Auto elettriche").</li>
+<li>Facoltativo: una <strong>descrizione</strong> della situazione e di cosa cerchi.</li>
+<li>Scrivi le <strong>parole chiave</strong> separate da virgola. Conviene metterle anche in inglese, perché molte notizie arrivano dall'estero.</li>
+<li>Scegli il <strong>campo</strong> (Medicina, Finanza, Motori, AI…): l'app cercherà nelle testate di quel settore, userà le sue parole tipiche per scartare i risultati fuori tema e dividerà le notizie nelle sue categorie.</li>
+<li>Premi <em>Crea argomento</em>, poi <em>Cerca novità adesso</em> per le prime notizie.</li></ol>
+<p class="note">Per eliminare un argomento: entra, apri <em>Impostazioni argomento</em>, in fondo tocca due volte <em>Elimina questo argomento</em>. Subito dopo puoi premere <em>Annulla</em>. Gli argomenti automatici eliminati si ripristinano da Home → Impostazioni.</p></section>
+
+<section class="sbox" id="m-not"><h2>3. Leggere le notizie</h2>
+<ul><li>Le notizie sono divise per data: <strong>Recenti</strong> (ultimi 2 mesi), <strong>Da 2 a 6 mesi fa</strong> e più vecchie.</li>
+<li>Si vede solo il titolo: <strong>tocca</strong> per aprire il riassunto.</li>
+<li><strong>Leggi tutta la notizia</strong> apre l'articolo intero dentro l'app, tradotto. Se il sito non lo permette, si apre la pagina originale in un browser interno.</li>
+<li>Ogni notizia ha un'etichetta che dice quanto è solida: <em>Disponibile</em> (già approvato), <em>Trial aperto</em>, <em>Studio sull'uomo</em>, <em>Revisione</em>, <em>Laboratorio</em>, <em>Notizia</em>.</li>
+<li>Pulsanti: <em>Approfondisci</em> (persone, riferimenti, contatti utili), <em>Vai al sito</em>, <em>Condividi</em>, <em>Segna come letta</em>, <em>Archivia</em>, <em>Elimina</em>.</li>
+<li>I quattro riquadri in alto (da leggere, video, paesi, archivio) si toccano per aprire quella sezione.</li>
+<li>Sopra l'elenco puoi filtrare per categoria e paese, ordinare per data, pertinenza o lette/non lette, e cercare una parola.</li></ul></section>
+
+<section class="sbox" id="m-cerca"><h2>4. Cercare novità adesso</h2>
+<p>Il pulsante <em>Cerca novità adesso</em> interroga subito le fonti: notizie da testate autorevoli, studi scientifici e trial clinici (solo se il campo li prevede). Mentre lavora vedi il cerchio che gira e a che punto è.</p>
+<ul><li>Le notizie nuove sono segnate <strong>Trovata ora</strong> e arrivano già tradotte, se hai scaricato il dizionario.</li>
+<li>I risultati che non contengono nessuna tua parola chiave vengono scartati: alla fine l'app ti dice quanti.</li></ul></section>
+
+<section class="sbox" id="m-pert"><h2>5. Pertinenza e contesto</h2>
+<p>Accanto a ogni titolo c'è una <strong>percentuale di pertinenza</strong>: verde dal 70%, gialla dal 40%, grigia sotto.</p>
+<ul><li>Per renderla più precisa, in <em>Impostazioni argomento → Contesto</em> scrivi chi è la persona, a che punto è e cosa spera di trovare, poi premi <em>Salva e capisci il contesto</em>.</li>
+<li>La prima volta l'app scarica il suo motore di comprensione (circa 120 MB, meglio con il Wi-Fi). Poi funziona sul telefono, senza servizi esterni.</li>
+<li>In <em>Cosa ha capito l'app</em> vedi i concetti che ha ricavato, le parole che userà per cercare e quelle che ricorrono nelle notizie più vicine: toccale per aggiungerle alle parole chiave.</li>
+<li>Con <em>Pertinenza minima</em> nascondi le notizie sotto una certa percentuale.</li></ul></section>
+
+<section class="sbox" id="m-tr"><h2>6. Traduzione</h2>
+<ol><li>Vai in Home → <em>Impostazioni</em> → <em>Lingua e traduttore</em>.</li>
+<li>Scegli la lingua di lettura e scarica i dizionari (circa 130 MB ciascuno, una volta sola). Per l'italiano serve <strong>inglese → italiano</strong>; <strong>italiano → inglese</strong> aiuta la ricerca nelle fonti estere.</li></ol>
+<ul><li><em>Traduci tutto</em> e <em>Lingua originale</em>, sopra l'elenco, valgono per tutte le notizie.</li>
+<li>Dentro una notizia: <em>Traduci questa notizia</em> o <em>Lingua originale</em> solo per quella.</li>
+<li>La traduzione è automatica: in caso di dubbio fa fede il testo originale.</li></ul></section>
+
+<section class="sbox" id="m-set"><h2>7. Impostazioni dell'argomento</h2>
+<ul><li><strong>Campo:</strong> il settore dell'argomento.</li><li><strong>Pertinenza minima:</strong> la soglia sotto cui una notizia non compare.</li>
+<li><strong>Parole chiave:</strong> tocca × per toglierne una, scrivi e premi <em>Aggiungi</em> per aggiungerne. Puoi mostrare solo le notizie che le contengono.</li>
+<li><strong>Fonti:</strong> notizie, video, articoli scientifici, trial clinici.</li><li><strong>Contesto:</strong> la descrizione libera (vedi capitolo 5).</li><li><strong>Elimina argomento</strong>.</li></ul></section>
+
+<section class="sbox" id="m-gen"><h2>8. Impostazioni generali</h2>
+<p>Dalla Home, pulsante <em>Impostazioni</em>: versione dell'app e <em>Controlla aggiornamenti</em>, lingua e dizionari, argomenti eliminati da ripristinare.</p></section>
+
+<section class="sbox" id="m-agg"><h2>9. Aggiornare l'app</h2>
+<ul><li>Le <strong>notizie</strong> si aggiornano da sole ogni mattina.</li>
+<li>Quando esce una <strong>nuova versione</strong> dell'app compare un avviso in alto: tocca <em>Scarica e installa</em>, poi apri il file scaricato e conferma. Si installa sopra la vecchia: argomenti e impostazioni restano.</li>
+<li>Il numero di versione è sempre visibile in alto a destra.</li></ul></section>
+
+<section class="sbox" id="m-faq"><h2>10. Domande frequenti</h2>
+<p><strong>Una notizia è in inglese.</strong> Scarica il dizionario inglese → italiano e premi <em>Traduci tutto</em>.</p>
+<p><strong>Trovo notizie fuori tema.</strong> Controlla il campo dell'argomento, aggiungi parole chiave più precise e alza la pertinenza minima.</p>
+<p><strong>Una pagina non si apre nel lettore.</strong> Alcuni siti (in abbonamento o protetti) non lo permettono: si apre il browser interno.</p>
+<p><strong>Ho cambiato telefono.</strong> Le tue descrizioni e parole chiave sono solo sul vecchio telefono: ricopiale nel nuovo.</p>
+<p class="note">Le informazioni mediche servono a orientarsi: parlane sempre con il medico prima di qualsiasi decisione.</p></section>
+</div>
 <div id="vGen" class="wrap" hidden><div class="setg">
 <section class="sbox" id="hidBox" hidden>
 <h2>Argomenti eliminati</h2>

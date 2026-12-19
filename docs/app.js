@@ -550,10 +550,14 @@ function render() {
 
 async function route() {
   const id = decodeURIComponent(location.hash.slice(1));
-  const gen = id === "impostazioni";
-  const meta = id && id !== "home" && !gen ? metaOf(id) : null;
-  $("hHome").hidden = $("vHome").hidden = !!meta || gen; $("hTopic").hidden = $("vTopic").hidden = !meta;
+  // i capitoli del manuale (#m-...) restano sulla pagina del manuale
+  if (id.startsWith("m-") && document.getElementById(id)) { if (!$("vMan").hidden) { $(id).scrollIntoView({ block: "start" }); return; } }
+  const gen = id === "impostazioni", man = id === "manuale";
+  const meta = id && id !== "home" && !gen && !man ? metaOf(id) : null;
+  $("hHome").hidden = $("vHome").hidden = !!meta || gen || man; $("hTopic").hidden = $("vTopic").hidden = !meta;
   $("hGen").hidden = $("vGen").hidden = !gen;
+  $("hMan").hidden = $("vMan").hidden = !man;
+  if (man) { cur = null; scrollTo(0, 0); return; }
   if (gen) { cur = null; dicts(); showVer(); hiddenList(); return; }
   if (!meta) { cur = null; home(); return; }
   const st = tState(meta.id, meta);

@@ -160,3 +160,4 @@ textarea{width:100%;font:16px/1.5 Inter,sans-serif;padding:12px;border-radius:10
 .pct.hi{background:#dff3e6;color:#17663a}.pct.mid{background:#fdf0d5;color:#8a5a00}
 .grp{font-size:16px;margin:22px 0 10px;display:flex;gap:8px;align-items:center}.grp span{font-size:13px;background:#eceff3;color:#4a5363;border-radius:99px;padding:2px 8px}
 .sumtxt{white-space:pre-line}
+.manual{display:grid;gap:16px;padding-block:20px}.manual h2{margin-top:0}.manual li{margin:6px 0}.toc ol{margin:8px 0 0;padding-left:22px}.toc a{color:var(--acc)}
