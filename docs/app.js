@@ -131,7 +131,7 @@ function rank(doc, st) {
     if (q && v) {
       const s0 = dot(q, v);
       sv.forEach((x, k) => { const d = dot(x, v); if (d > bs) { bs = d; best = k; } });
-      sem = clamp01((0.6 * s0 + 0.4 * (best >= 0 ? bs : s0) - 0.75) / 0.13);
+      sem = clamp01((0.6 * s0 + 0.4 * (best >= 0 ? bs : s0) - 0.77) / 0.08);
     }
     const p = Math.round(100 * (sem == null ? ks.k : 0.75 * sem + 0.25 * ks.k));
     return { it, s: p, best, hits };
