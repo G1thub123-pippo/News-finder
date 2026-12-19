@@ -81,6 +81,11 @@
 <label class="chk"><input type="checkbox" id="onlyKw"> Mostra solo le notizie con le mie parole chiave</label>
 </section>
 <section class="sbox">
+<h2>Campo</h2>
+<p class="note">Il settore dell'argomento. L'app cerca solo nelle testate autorevoli di quel campo, usa le sue parole tipiche per scartare i risultati fuori tema e divide le notizie nelle sue categorie.</p>
+<select id="field" aria-label="Campo dell'argomento"></select>
+</section>
+<section class="sbox">
 <h2>Pertinenza minima</h2>
 <p class="note">Le notizie con una percentuale di pertinenza più bassa non compaiono nell'elenco (restano in Archivio se le avevi archiviate). Con 0% le vedi tutte.</p>
 <label class="note" for="minPct">Mostra solo dal <strong id="minPctV">0%</strong> in su</label>
@@ -91,7 +96,7 @@
 <p class="note">Scegli da dove prendere le novità per questo argomento. Per un tema non medico bastano di solito notizie e video.</p>
 <label class="chk"><input type="checkbox" id="src-notizie" data-src="notizie"> Notizie da testate ed enti autorevoli</label>
 <label class="chk"><input type="checkbox" id="src-video" data-src="video"> Video dai canali ufficiali</label>
-<label class="chk"><input type="checkbox" id="src-studi" data-src="studi"> Articoli scientifici (PubMed, Europe PMC)</label>
+<label class="chk"><input type="checkbox" id="src-studi" data-src="studi"> Articoli scientifici (PubMed ed Europe PMC per medicina e animali, arXiv per tecnologia, AI e robotica)</label>
 <label class="chk"><input type="checkbox" id="src-trial" data-src="trial"> Trial clinici aperti (ClinicalTrials.gov)</label>
 </section>
 <section class="sbox">

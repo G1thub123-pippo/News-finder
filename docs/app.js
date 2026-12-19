@@ -4,6 +4,7 @@
 // niente servizi a pagamento, e la descrizione scritta dall'utente non lascia il dispositivo.
 
 import * as Lx from "./lang.js";
+import { FIELDS, FIELD_KEYS, fieldOf, ALL_CATS, catFor } from "./fields.js";
 const TJS = Lx.TJS;
 const MODEL = "Xenova/multilingual-e5-small";
 const KEY = "nf-app-v1";
@@ -20,7 +21,7 @@ async function getData(name) {
 }
 
 const CATS = [["all", "Tutte"], ["trial", "Trial aperti"], ["stim", "Stimolazione"], ["exo", "Esoscheletri e robot"], ["cell", "Cellule staminali"],
-  ["drug", "Farmaci e biomateriali"], ["bci", "Interfacce cervello-computer"], ["riab", "Riabilitazione"], ["altro", "Altro"]];
+  ["drug", "Farmaci e biomateriali"], ["bci", "Interfacce cervello-computer"], ["riab", "Riabilitazione"], ...ALL_CATS, ["altro", "Altro"]];
 const CAT = Object.fromEntries(CATS);
 const EV = { a: ["ev-a", "Disponibile"], t: ["ev-t", "Trial aperto"], b: ["ev-b", "Studio sull'uomo"], r: ["ev-r", "Revisione"], c: ["ev-c", "Laboratorio"], n: ["ev-n", "Notizia"] };
 
@@ -46,6 +47,8 @@ const KIND = { studio: "studi", trial: "trial", notizia: "notizie" };
 const defaultSources = (meta) => meta?.sources ? { ...meta.sources } : { notizie: true, video: true, studi: !!meta?.medical, trial: !!meta?.medical };
 const COUNTRY = { Italy: "Italia", "United States": "Stati Uniti", "United Kingdom": "Regno Unito", France: "Francia", Germany: "Germania", Spain: "Spagna", Switzerland: "Svizzera", Japan: "Giappone", Canada: "Canada", Australia: "Australia", China: "Cina", India: "India" };
 let TRUSTED = null;
+const FLD = () => FIELDS[cur?.st?.field] || null;
+const inField = (d) => { d = (d || "").toLowerCase().replace(/^www\./, ""); return (FLD()?.domains || []).some((t) => d === t || d.endsWith("." + t)); };
 const trusted = (d) => { d = (d || "").toLowerCase().replace(/^www\./, ""); return (TRUSTED || []).some((t) => d === t || d.endsWith("." + t)); };
 
 function tState(id, meta) {
@@ -54,6 +57,7 @@ function tState(id, meta) {
   st.kw ??= [...(meta?.keywords || [])];
   st.desc ??= "";
   st.found ??= [];
+  st.field ??= fieldOf(meta);
   return st;
 }
 
@@ -113,7 +117,8 @@ const topicTerms = (st) => [...new Set([...(st.kw || []), ...(st.kwEn || []), cu
 function kwScore(it, terms) {
   const t = nrm((it.title_orig || "") + " " + it.title), b = nrm([it.sum, it.sum_orig, (it.tags || []).join(" ")].join(" "));
   const tm = terms.filter((k) => hasTerm(t, k)).length, bm = terms.filter((k) => !hasTerm(t, k) && hasTerm(b, k)).length;
-  return { k: Math.min(1, 0.5 * tm + 0.25 * bm), n: tm + bm };
+  const fc = FIELDS[cur?.st?.field]?.ctx, ctxHit = fc && tm + bm > 0 && [...fc.it, ...fc.en].some((w) => hasTerm(t + " " + b, w));
+  return { k: Math.min(1, 0.5 * tm + 0.25 * bm + (ctxHit ? 0.15 : 0)), n: tm + bm };
 }
 const clamp01 = (x) => Math.max(0, Math.min(1, x));
 
@@ -167,7 +172,8 @@ async function understand() {
     $("bStep").textContent = "Leggo la descrizione…";
     st.sents = splitDesc(st.desc);
     if (!st.sents.length) st.sents = [st.desc];
-    const vecs = await embedTexts(["query: " + st.desc, ...st.sents.map((s) => "query: " + s)]);
+    const fl = FIELDS[st.field]?.label ? `Campo: ${FIELDS[st.field].label}. ` : "";
+    const vecs = await embedTexts(["query: " + fl + st.desc, ...st.sents.map((s) => "query: " + fl + s)]);
     st.qv = packF(vecs[0]);
     st.sv = vecs.slice(1).map(packF);
     $("bStep").textContent = "Estraggo i concetti chiave da quello che hai scritto…";
@@ -264,11 +270,18 @@ async function liveSearch() {
     try {
       if (!TRUSTED) TRUSTED = (await getData("sources.json")).trusted_news_domains;
       const gt = topicTerms(st).filter((t) => t.length > 3).slice(0, 10);
-      const gq = "(" + gt.map((t) => `"${t.replace(/"/g, "")}"`).join(" OR ") + ") (sourcelang:italian OR sourcelang:english)";
-      const r = await fetch("https://api.gdeltproject.org/api/v2/doc/doc?" + new URLSearchParams({ query: gq, mode: "artlist", format: "json", maxrecords: "75", timespan: "1month", sort: "datedesc" }));
-      const j = await r.json();
-      for (const a of j.articles || []) {
-        if (!trusted(a.domain) || !okUrl(a.url)) continue;
+      const orq = (a) => "(" + a.map((t) => `"${t.replace(/"/g, "")}"`).join(" OR ") + ")";
+      const F0 = FLD(), anchors = F0 ? [...F0.ctx.it, ...F0.ctx.en].filter((t) => t.length > 2).slice(0, 12) : [];
+      const gd = async (qq) => (await (await fetch("https://api.gdeltproject.org/api/v2/doc/doc?" + new URLSearchParams({ query: qq + " (sourcelang:italian OR sourcelang:english)", mode: "artlist", format: "json", maxrecords: "75", timespan: "3months", sort: "datedesc" }))).json()).articles || [];
+      // prima si cerca dentro il campo scelto (parole chiave + parole del settore), poi, se trova poco, solo con le parole chiave
+      let arts = await gd(orq(gt) + (anchors.length ? " " + orq(anchors) : ""));
+      if (anchors.length && arts.filter((a) => trusted(a.domain) || inField(a.domain)).length < 3) {
+        $("bStep").textContent = "Allargo un po' la ricerca…";
+        await new Promise((r) => setTimeout(r, 5500)); // il servizio accetta una richiesta ogni 5 secondi
+        try { arts = arts.concat(await gd(orq(gt))); } catch { /* tengo quello che ho */ }
+      }
+      for (const a of arts) {
+        if (!(trusted(a.domain) || inField(a.domain)) || !okUrl(a.url)) continue;
         const id = "news-" + a.title.toLowerCase().replace(/[^a-z0-9]+/g, "-").slice(0, 70);
         if (known.has(id) || out.some((o) => o.id === id)) continue;
         const d = /^(\d{4})(\d{2})(\d{2})/.exec(a.seendate || "");
@@ -279,7 +292,25 @@ async function liveSearch() {
       }
     } catch (e) { errors.push("notizie"); console.warn(e); }
   }
-  if (st.src.studi) { $("bStep").textContent = "Cerco tra gli articoli scientifici…";
+  const studyKind = FLD() ? FLD().studi : "pmc";
+  if (st.src.studi && studyKind === "arxiv") { $("bStep").textContent = "Cerco tra gli articoli scientifici (arXiv)…";
+    try {
+      const F1 = FLD(), tq = [...new Set([...(st.kwEn || []), ...st.kw])].slice(0, 6).map((t) => `all:"${t.replace(/"/g, "")}"`).join(" OR ");
+      const sq = `(${tq})` + (F1.arxivCat && F1.arxivCat.includes(".") ? ` AND cat:${F1.arxivCat}` : "");
+      const r = await fetch("https://export.arxiv.org/api/query?" + new URLSearchParams({ search_query: sq, sortBy: "submittedDate", sortOrder: "descending", max_results: "20" }));
+      const x = new DOMParser().parseFromString(await r.text(), "application/xml");
+      for (const e of x.getElementsByTagName("entry")) {
+        const g = (n) => e.getElementsByTagName(n)[0]?.textContent?.replace(/\s+/g, " ").trim() || "";
+        const aid = g("id"), id = "arxiv-" + aid.split("/abs/").pop();
+        if (!aid || known.has(id)) continue;
+        const abs = g("summary");
+        out.push({ id, kind: "studio", found: true, date: g("published").slice(0, 10), cat: catOf((g("title") + " " + abs).toLowerCase()), ev: "r", country: "", countries: [],
+          title: g("title"), sum: abs.slice(0, 420) + (abs.length > 420 ? "…" : ""), lang: "en", you: "Articolo scientifico appena pubblicato su arXiv (non ancora revisionato da altri esperti).",
+          url: aid.replace(/^http:/, "https:"), site: "arXiv", orig: "arXiv", people: [...e.getElementsByTagName("author")].slice(0, 4).map((a) => a.textContent.trim()), refs: [], contacts: [], tags: [] });
+      }
+    } catch (e) { errors.push("articoli"); console.warn(e); }
+  }
+  if (st.src.studi && studyKind === "pmc") { $("bStep").textContent = "Cerco tra gli articoli scientifici…";
   try {
     const pmc = async (query) => (await (await fetch("https://www.ebi.ac.uk/europepmc/webservices/rest/search?" + new URLSearchParams({ query, format: "json", resultType: "core", pageSize: "25", sort: "FIRST_PDATE desc" }))).json());
     let j = qCtx ? await pmc(qCtx) : null;
@@ -300,7 +331,7 @@ async function liveSearch() {
     }
   } catch (e) { errors.push("articoli"); console.warn(e); }
   }
-  if (st.src.trial) { $("bStep").textContent = "Cerco trial clinici aperti…";
+  if (st.src.trial && (!FLD() || FLD().trial)) { $("bStep").textContent = "Cerco trial clinici aperti…";
   try {
     const cond = meta.trial_condition || terms[0];
     const r = await fetch("https://clinicaltrials.gov/api/v2/studies?" + new URLSearchParams({ "query.term": (ip.en.length ? ip.en.slice(0, 4) : terms.slice(0, 4)).join(" OR "), ...(meta.trial_condition ? { "query.cond": cond } : {}), "filter.overallStatus": "RECRUITING,NOT_YET_RECRUITING", sort: "LastUpdatePostDate:desc", pageSize: "15", format: "json" }));
@@ -324,6 +355,8 @@ async function liveSearch() {
   return { out: kept, errors, used, dropped: n0 - kept.length };
 }
 function catOf(t) {
+  const fc = catFor(cur?.st?.field, t);
+  if (fc) return fc;
   const rx = [["bci", /brain[- ]computer|\bbci\b|neuroprosthe/], ["stim", /stimulat|neuromodulat|epidural|transcutaneous/], ["exo", /exoskelet|robot/], ["cell", /stem cell|ipsc|cell therap|transplant/], ["drug", /antibod|drug|molecul|peptide|inhibitor|hydrogel|scaffold/], ["riab", /rehabilit|training|exercise|gait/]];
   return (rx.find(([, r]) => r.test(t)) || ["altro"])[0];
 }
@@ -395,7 +428,7 @@ function home() {
 ${st.desc ? `<div class="note">${esc(st.desc.length > 140 ? st.desc.slice(0, 140) + "…" : st.desc)}</div>` : ""}
 <div class="kws">${esc(st.kw.join(" · ") || "Nessuna parola chiave")}</div>
 <div class="note">${t.latest ? "Ultima novità: " + fmt(t.latest) : t.server ? "" : "Premi Cerca novità adesso per trovare le prime notizie"}</div></a>`;
-  }).join("") + `<div class="topic add"><h2>Nuovo argomento</h2><form id="newT"><input id="ntName" placeholder="Nome, es. Sclerosi multipla" aria-label="Nome dell'argomento" required><textarea id="ntDesc" rows="3" placeholder="Descrivi la situazione e cosa cerchi" aria-label="Descrizione"></textarea><input id="ntKw" placeholder="Parole chiave separate da virgola (meglio anche in inglese)" aria-label="Parole chiave"><select id="ntType" aria-label="Tipo di argomento"><option value="med">Salute e medicina: notizie, studi scientifici e trial</option><option value="gen">Altro tema: notizie e video</option></select><button class="btn pri" type="submit">Crea argomento</button></form>
+  }).join("") + `<div class="topic add"><h2>Nuovo argomento</h2><form id="newT"><input id="ntName" placeholder="Nome, es. Sclerosi multipla" aria-label="Nome dell'argomento" required><textarea id="ntDesc" rows="3" placeholder="Descrivi la situazione e cosa cerchi" aria-label="Descrizione"></textarea><input id="ntKw" placeholder="Parole chiave separate da virgola (meglio anche in inglese)" aria-label="Parole chiave"><label class="note" for="ntType">Campo</label><select id="ntType" aria-label="Campo dell'argomento" required><option value="">Scegli il campo…</option>${FIELD_KEYS.map((k) => `<option value="${k}">${esc(FIELDS[k].label)}</option>`).join("")}<option value="altro">Altro / generale</option></select><button class="btn pri" type="submit">Crea argomento</button></form>
 <p class="note">Un argomento tuo si aggiorna quando premi Cerca novità adesso. Per la ricerca automatica di ogni mattina chiedi a chi gestisce l'app di aggiungerlo.</p></div>`;
 }
 
@@ -464,7 +497,7 @@ ${deep ? `<div class="deep">
 function list() {
   $("vSet").hidden = view !== "set"; $("vList").hidden = view === "set";
   $("filters").hidden = view === "video" || view === "set";
-  if (view === "set") { kw(); ctx(); $("minPct").value = cur.st.minPct || 0; $("minPctV").textContent = (cur.st.minPct || 0) + "%"; $("desc").value = cur.st.desc || ""; document.querySelectorAll("[data-src]").forEach((c) => { c.checked = cur.st.src[c.dataset.src] !== false; }); return; }
+  if (view === "set") { kw(); ctx(); $("field").innerHTML = FIELD_KEYS.map((k) => `<option value="${k}" ${k === cur.st.field ? "selected" : ""}>${esc(FIELDS[k].label)}</option>`).join("") + `<option value="" ${!FIELDS[cur.st.field] ? "selected" : ""}>Altro / generale</option>`; $("minPct").value = cur.st.minPct || 0; $("minPctV").textContent = (cur.st.minPct || 0) + "%"; $("desc").value = cur.st.desc || ""; document.querySelectorAll("[data-src]").forEach((c) => { c.checked = cur.st.src[c.dataset.src] !== false; }); return; }
   const { doc, st } = cur;
   if (view === "video") {
     const vids = (st.src.video ? doc?.videos || [] : []).slice().sort((a, b) => String(b.date).localeCompare(a.date));
@@ -528,7 +561,7 @@ async function route() {
   if (INDEX.some((t) => t.id === meta.id)) { try { doc = await loadDoc(meta.id); } catch { $("aiState").textContent = "Non riesco a caricare le notizie. Controlla la connessione."; } }
   cur = { meta: { ...meta, ...(doc?.topic || {}) }, doc, st };
   $("tTitle").textContent = meta.name;
-  $("asideMed").hidden = !(cur.meta.medical ?? (st.src.studi || st.src.trial));
+  $("asideMed").hidden = st.field !== "medicina";
   cat = "all"; country = "all"; view = "news";
   document.querySelectorAll(".views button").forEach((x) => x.setAttribute("aria-pressed", x.dataset.v === "news"));
   rank(doc, st);
@@ -599,7 +632,7 @@ $("sort").addEventListener("change", (e) => { sort = e.target.value; list(); });
 $("q").addEventListener("input", list);
 document.querySelectorAll("[data-src]").forEach((c) => c.addEventListener("change", () => {
   cur.st.src[c.dataset.src] = c.checked; rank(cur.doc, cur.st); save(); stats(); filters();
-  $("asideMed").hidden = !(cur.meta.medical ?? (cur.st.src.studi || cur.st.src.trial));
+  $("asideMed").hidden = cur.st.field !== "medicina";
 }));
 $("onlyKw").addEventListener("change", (e) => { cur.st.onlyKw = e.target.checked; save(); });
 $("desc").addEventListener("change", (e) => { cur.st.desc = e.target.value.trim(); save(); });
@@ -613,8 +646,8 @@ document.addEventListener("submit", (e) => {
   if (e.target.id === "newT") {
     const name = $("ntName").value.trim(); if (!name) return;
     let id = slug(name); while (metaOf(id)) id += "-2";
-    const med = $("ntType").value === "med";
-    S.local.push({ id, name, medical: med, sources: { notizie: true, video: true, studi: med, trial: med }, keywords: $("ntKw").value.split(",").map((s) => s.trim()).filter(Boolean) });
+    const fk = $("ntType").value, F2 = FIELDS[fk], med = fk === "medicina";
+    S.local.push({ id, name, field: F2 ? fk : "", medical: med, sources: { notizie: true, video: true, studi: !!F2?.studi, trial: !!F2?.trial }, keywords: $("ntKw").value.split(",").map((s) => s.trim()).filter(Boolean) });
     const st = tState(id, S.local.at(-1)); st.desc = $("ntDesc").value.trim(); save(); e.target.reset(); location.hash = id;
   }
   if (e.target.id === "kwF") { const v = $("kwIn").value.trim(); if (v && !cur.st.kw.includes(v)) { cur.st.kw.push(v); rank(cur.doc, cur.st); save(); kw(); $("kwIn").focus(); } }
@@ -806,3 +839,14 @@ $("origAll").addEventListener("click", () => {
 });
 
 $("minPct").addEventListener("input", (e) => { if (!cur) return; cur.st.minPct = +e.target.value; $("minPctV").textContent = e.target.value + "%"; save(); });
+
+$("field").addEventListener("change", (e) => {
+  if (!cur) return;
+  const st = cur.st, F3 = FIELDS[e.target.value];
+  st.field = e.target.value;
+  st.src.studi = !!F3?.studi; st.src.trial = !!F3?.trial;
+  document.querySelectorAll("[data-src]").forEach((c) => { c.checked = st.src[c.dataset.src] !== false; });
+  st.kwEnKey = ""; rank(cur.doc, st); save();
+  $("asideMed").hidden = st.field !== "medicina";
+  toast("Campo cambiato: " + (F3?.label || "Altro / generale"), null);
+});
