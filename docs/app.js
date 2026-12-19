@@ -41,6 +41,7 @@ const toggle = (arr, id) => { const i = arr.indexOf(id); i < 0 ? arr.push(id) : 
 let INDEX = [];
 const DOCS = {};
 let cur = null; // {meta, doc, st}
+let shareOpen = null; // notizia con il menu Condividi aperto
 let cat = "all", view = "news", country = "all", sort = "date", busy = false, lastUndo = null;
 
 const KIND = { studio: "studi", trial: "trial", notizia: "notizie" };
@@ -480,7 +481,8 @@ ${linked.length ? `<p class="links">Collegata a: ${linked.map((x) => `<a href="#
 <button class="btn sm" data-a="deep" aria-expanded="${deep}">${deep ? "Chiudi approfondimento" : "Approfondisci"}</button>
 ${foreign(i) ? (isTrView(i) ? `<button class="btn sm" data-a="orig">Lingua originale</button>` : `<button class="btn sm" data-a="tr">Traduci questa notizia</button>`) : ""}
 
-${okUrl(i.url) ? `<a class="btn sm" href="${esc(i.url)}" target="_blank" rel="noopener">Vai al sito ↗</a><button class="btn sm" data-a="share">Condividi</button>` : ""}
+${okUrl(i.url) ? `<a class="btn sm" href="${esc(i.url)}" target="_blank" rel="noopener">Vai al sito ↗</a><button class="btn sm" data-a="share" aria-expanded="${shareOpen === i.id}">Condividi</button>` : ""}
+${shareOpen === i.id && okUrl(i.url) ? (() => { const t = shown(i).title + "\n" + i.url; return `<div class="sharebox" role="group" aria-label="Condividi la notizia"><a class="btn sm" href="mailto:?subject=${encodeURIComponent(shown(i).title)}&body=${encodeURIComponent(t)}">✉ Email</a><a class="btn sm" href="whatsapp://send?text=${encodeURIComponent(t)}">WhatsApp</a><button class="btn sm" data-a="copy">Copia indirizzo</button></div>`; })() : ""}
 <button class="btn sm" data-a="read">${rd ? "Segna come non letta" : "Segna come letta"}</button>
 <button class="btn sm" data-a="arch">${arch ? "Togli dall'archivio" : "Archivia"}</button>
 <button class="btn sm" data-a="del">Elimina</button>
@@ -673,9 +675,11 @@ $("list").addEventListener("click", async (e) => {
   if (a === "read") toggle(S.read, id);
   if (a === "arch") { const was = S.arch.includes(id); toggle(S.arch, id); toast(was ? "Riportata tra le notizie" : "Notizia archiviata", () => toggle(S.arch, id)); }
   if (a === "del") { S.del.push(id); toast("Notizia eliminata", () => S.del.splice(S.del.indexOf(id), 1)); }
-  if (a === "share") {
-    try { if (navigator.share) await navigator.share({ title: it.title, url: it.url }); else { await navigator.clipboard.writeText(it.url); toast("Link copiato", null); } } catch { /* annullato */ }
-    return;
+  if (a === "share") shareOpen = shareOpen === id ? null : id;
+  if (a === "copy") {
+    try { await navigator.clipboard.writeText(it.url); }
+    catch { const ta = document.createElement("textarea"); ta.value = it.url; document.body.append(ta); ta.select(); document.execCommand("copy"); ta.remove(); }
+    shareOpen = null; toast("Indirizzo copiato: incollalo dove vuoi", null);
   }
   save(); render();
 });
