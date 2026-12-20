@@ -2,11 +2,16 @@ name: Ricerca quotidiana
 
 on:
   schedule:
-    - cron: "30 4 * * *"   # ogni mattina alle 5:30 ora italiana (6:30 con l'ora legale)
+    # GitHub a volte ritarda o salta le partenze programmate: ci sono tre orari di riserva,
+    # e quelli successivi non fanno nulla se la ricerca del giorno è già stata fatta.
+    - cron: "17 4 * * *"   # 5:17 ora italiana
+    - cron: "47 5 * * *"   # 6:47
+    - cron: "29 7 * * *"   # 8:29
+    - cron: "11 10 * * *"  # 11:11
   workflow_dispatch: {}
   push:
     branches: [main]
-    paths: ["config/**", "scanner/**", ".github/workflows/scan.yml"]
+    paths: ["config/**", "scanner/**"]
 
 permissions:
   contents: write
@@ -21,23 +26,32 @@ jobs:
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
+      - name: Già fatta oggi?
+        id: g
+        run: |
+          if [ "${{ github.event_name }}" = "schedule" ] && grep -q "\"updated\": \"$(date -u +%F)" docs/data/index.json; then echo "skip=1" >> "$GITHUB_OUTPUT"; echo "Ricerca di oggi già fatta"; fi
       - uses: actions/setup-python@v5
+        if: steps.g.outputs.skip != '1'
         with:
           python-version: "3.12"
           cache: pip
           cache-dependency-path: scanner/requirements.txt
       - name: Modelli linguistici in cache
+        if: steps.g.outputs.skip != '1'
         uses: actions/cache@v4
         with:
           path: ~/.cache/huggingface
           key: hf-models-v1
       - name: Installa il motore (gratuito, gira qui)
+        if: steps.g.outputs.skip != '1'
         run: |
           pip install --index-url https://download.pytorch.org/whl/cpu torch
           pip install -r scanner/requirements.txt
       - name: Cerca le novità
+        if: steps.g.outputs.skip != '1'
         run: python scanner/scan.py
       - name: Salva i risultati
+        if: steps.g.outputs.skip != '1'
         run: |
           git config user.name "news-finder-bot"
           git config user.email "news-finder-bot@users.noreply.github.com"
