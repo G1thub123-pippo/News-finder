@@ -2,7 +2,7 @@ name: Ricerca quotidiana
 
 on:
   schedule:
-    # GitHub a volte ritarda o salta le partenze programmate: si prova ogni ora dalle 5 alle 12 (ora italiana)
+    # GitHub a volte ritarda o salta le partenze programmate: si prova ogni ora dalle 5 alle 12 (ora italiana) ok
     # e le partenze dopo la prima riuscita si fermano subito, perché la ricerca del giorno è già fatta.
     - cron: "17 4-10 * * *"
     - cron: "11 10 * * *"   # 11:11 ora italiana
