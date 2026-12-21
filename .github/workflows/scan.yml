@@ -2,12 +2,10 @@ name: Ricerca quotidiana
 
 on:
   schedule:
-    # GitHub a volte ritarda o salta le partenze programmate: ci sono tre orari di riserva,
-    # e quelli successivi non fanno nulla se la ricerca del giorno è già stata fatta.
-    - cron: "17 4 * * *"   # 5:17 ora italiana
-    - cron: "47 5 * * *"   # 6:47
-    - cron: "29 7 * * *"   # 8:29
-    - cron: "11 10 * * *"  # 11:11
+    # GitHub a volte ritarda o salta le partenze programmate: si prova ogni ora dalle 5 alle 12 (ora italiana)
+    # e le partenze dopo la prima riuscita si fermano subito, perché la ricerca del giorno è già fatta.
+    - cron: "17 4-10 * * *"
+    - cron: "11 10 * * *"   # 11:11 ora italiana
   workflow_dispatch: {}
   push:
     branches: [main]
