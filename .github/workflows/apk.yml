@@ -25,7 +25,10 @@ jobs:
       - name: Prepara il progetto
         run: |
           npm install
-          echo '{"build": ${{ github.run_number }}}' > docs/version.json
+          # impronta della parte Android: se non cambia, l'app si aggiorna da sola senza reinstallare l'APK
+          NATIVE=$(git ls-files -s android package.json package-lock.json capacitor.config.json | sha256sum | cut -c1-16)
+          echo "{\"build\": ${{ github.run_number }}, \"native\": \"$NATIVE\"}" > docs/version.json
+          echo "NF_NATIVE=$NATIVE" >> "$GITHUB_ENV"
           npx cap sync android
       - name: Chiave di firma
         env:
@@ -44,9 +47,23 @@ jobs:
           if [ -z "$NF_KEYSTORE" ]; then echo "::error::Mancano i secrets della chiave di firma (NF_KEYSTORE_B64, NF_KEYSTORE_PASSWORD, NF_KEY_ALIAS, NF_KEY_PASSWORD)"; exit 1; fi
           ./gradlew assembleRelease --no-daemon
           cp app/build/outputs/apk/release/app-release.apk ../news-finder.apk
+      - name: Pacchetto per l'aggiornamento interno, firmato con la chiave dell'app
+        env:
+          NF_KEYSTORE_PASSWORD: ${{ secrets.NF_KEYSTORE_PASSWORD }}
+          NF_KEY_ALIAS: ${{ secrets.NF_KEY_ALIAS }}
+          NF_KEY_PASSWORD: ${{ secrets.NF_KEY_PASSWORD }}
+        run: |
+          (cd docs && zip -qr ../bundle.zip .)
+          SHA=$(sha256sum bundle.zip | cut -d' ' -f1)
+          printf '{"build":%s,"native":"%s","sha256":"%s"}' "${{ github.run_number }}" "$NF_NATIVE" "$SHA" > update.json
+          keytool -importkeystore -srckeystore "$NF_KEYSTORE" -srcstorepass "$NF_KEYSTORE_PASSWORD" -srcalias "$NF_KEY_ALIAS" -srckeypass "$NF_KEY_PASSWORD" \
+            -destkeystore "$RUNNER_TEMP/k.p12" -deststoretype PKCS12 -deststorepass "$NF_KEYSTORE_PASSWORD" -destkeypass "$NF_KEYSTORE_PASSWORD" -noprompt
+          openssl pkcs12 -in "$RUNNER_TEMP/k.p12" -nocerts -nodes -passin env:NF_KEYSTORE_PASSWORD -out "$RUNNER_TEMP/k.pem"
+          openssl dgst -sha256 -sigopt rsa_padding_mode:pss -sigopt rsa_pss_saltlen:32 -sign "$RUNNER_TEMP/k.pem" update.json | base64 -w0 > update.sig
+          rm -f "$RUNNER_TEMP/k.p12" "$RUNNER_TEMP/k.pem"
       - name: Pubblica l'APK nella pagina Releases
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           TAG="v1.0.${{ github.run_number }}"
-          gh release create "$TAG" news-finder.apk --title "News finder $TAG" --notes "Scarica news-finder.apk sul telefono Android e aprilo per installarlo." --latest
+          gh release create "$TAG" news-finder.apk bundle.zip update.json update.sig --title "News finder $TAG" --notes "Scarica news-finder.apk sul telefono Android e aprilo per installarlo." --latest

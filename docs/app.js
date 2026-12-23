@@ -799,16 +799,46 @@ if (NATIVE) document.addEventListener("click", (e) => {
 }, true);
 
 // avviso di nuova versione (solo nell'app Android): confronta il numero di build con l'ultima pubblicata
-let MYBUILD = null, LATEST = null;
+let MYBUILD = null, MYNATIVE = "", LATEST = null;
 const verName = (b) => (b ? "1.0." + b : "di prova");
 async function myBuild() {
-  if (MYBUILD == null) { try { MYBUILD = +(await (await fetch("version.json")).json()).build || 0; } catch { MYBUILD = 0; } }
+  if (MYBUILD == null) { try { const v = await (await fetch("version.json")).json(); MYBUILD = +v.build || 0; MYNATIVE = v.native || ""; } catch { MYBUILD = 0; } }
   return MYBUILD;
+}
+// aggiornamento dall'interno dell'app: se cambia solo la parte "pagine" (quasi sempre) l'app scarica il pacchetto
+// e lo installa da sola, senza passare dal file APK. Il pacchetto è accettato solo se firmato con la stessa chiave
+// che firma l'app (verifica qui sotto) e se il suo contenuto corrisponde all'impronta firmata (verifica del plugin).
+const UPD = () => (NATIVE ? window.Capacitor?.Plugins?.CapacitorUpdater : null);
+if (UPD()) UPD().notifyAppReady().catch(() => {});
+const UPD_PUB = "MIICIjANBgkqhkiG9w0BAQEFAAOCAg8AMIICCgKCAgEAxsRvHNJakAzod0QNqFSQGO8splIRxyND7aNHT2CI339i6pYt3T+HGFd+zO/P2ZdxNNuU2oDTsjJ0ILiubdn1ZlTOv0eyER7adx7CakgE2uopCDGj3mJSGm/uxEdszCo9MobaDzfeULfSxkL9wqTRdXUTxDF7hIUT+RgZH5N7WkVnt5nwAEW2fQnviVg7q2TMm/uOgFrkGMfCOsv6+0vgVmv09tpi+BrureJmeC8Pebu7FEky/KeuAFR9Ywx4X3KZc7UybceGdarQUnaQ1IUZsyq5nk6JwhM/GekT2NlgpTzH9cxvKZvWCwfj3gFiO8EQyLJMzvwmn5ZKdLCqjLBzoD5X8CtLwu0IrHB/HtJRDmuDRhI6alsVMGW/kWgOK4LnE9iXISuJ7CT6C/kjtn7pJOCzw/ertQzFmLK8WVmBa8lvDBFTHPL/Do7PiJthcOItWKE4vZ6iO86Rco/7+alhHevK00DC+oYuA0qHjCwEdpMNbMJx08B6xcm/hPQZBomza0XDrXyiHBoalAEhwSTsHSCYabf9sxQAW6AZY13kiRIkST+XTEo/mHiDwbV5DPzfHn0u13UxTimQZiPEN1r1Ao8JBT1vpn7bfPxEIFQ72f8kn7+D8l4lGonZTtze7gRS1cGpVPgldmHbzZav1dHqhd9VNXLxhf4VFhnqpSgJrfECAwEAAQ==";
+let LIVE = null; // { id, build } quando un aggiornamento è scaricato e pronto
+async function liveUpdate(rel, latest) {
+  const U = UPD(); if (!U || !MYNATIVE) return false;
+  const a = Object.fromEntries((rel.assets || []).map((x) => [x.name, x.browser_download_url]));
+  if (!a["update.json"] || !a["update.sig"] || !a["bundle.zip"]) return false;
+  const txt = await (await fetch(a["update.json"])).text();
+  const sig = Uint8Array.from(atob((await (await fetch(a["update.sig"])).text()).trim()), (c) => c.charCodeAt(0));
+  const key = await crypto.subtle.importKey("spki", Uint8Array.from(atob(UPD_PUB), (c) => c.charCodeAt(0)), { name: "RSA-PSS", hash: "SHA-256" }, false, ["verify"]);
+  if (!(await crypto.subtle.verify({ name: "RSA-PSS", saltLength: 32 }, key, sig, new TextEncoder().encode(txt)))) throw new Error("firma non valida");
+  const info = JSON.parse(txt);
+  if (+info.build !== latest || info.native !== MYNATIVE) return false; // cambia anche la parte Android: serve l'APK
+  const ver = "1.0." + info.build;
+  let b = ((await U.list()).bundles || []).find((x) => x.version === ver && x.status !== "error");
+  if (!b) b = await U.download({ url: a["bundle.zip"], version: ver, checksum: info.sha256 });
+  await U.next({ id: b.id }); // se non tocchi "Aggiorna ora", si applica alla prossima riapertura
+  LIVE = { id: b.id, build: info.build };
+  return true;
+}
+function upBar(latest) {
+  const live = LIVE && LIVE.build === latest;
+  $("upTxt").textContent = live ? `La versione 1.0.${latest} è pronta.` : "È disponibile una nuova versione dell'app.";
+  $("upNow").hidden = !live; $("upLink").hidden = live;
 }
 async function showVer() {
   const b = await myBuild();
   $("verTop").textContent = b ? "Versione 1.0." + b : "Versione di prova"; $("verNow").textContent = verName(b);
   $("verDl").hidden = !(LATEST && LATEST > b);
+  $("verDl").textContent = LIVE && LIVE.build === LATEST ? "Aggiorna ora" : "Scarica la nuova versione";
   $("verState").textContent = LATEST == null ? "" : LATEST > b ? `È disponibile la versione 1.0.${LATEST}.` : "È la versione più recente.";
 }
 async function checkUpdate(force) {
@@ -824,7 +854,11 @@ async function checkUpdate(force) {
     LATEST = latest;
     localStorage.setItem("nf-upcheck", String(Date.now()));
     const [dv, dt] = (localStorage.getItem("nf-updismiss") || "0,0").split(",").map(Number);
-    if (latest > mine) { localStorage.setItem("nf-upnew", "1"); $("upbar").hidden = dv === latest && Date.now() - dt < 864e5; } else localStorage.removeItem("nf-upnew");
+    if (latest > mine) {
+      localStorage.setItem("nf-upnew", "1");
+      if (!LIVE || LIVE.build !== latest) await liveUpdate(rel, latest).catch(() => false);
+      upBar(latest); $("upbar").hidden = dv === latest && Date.now() - dt < 864e5;
+    } else localStorage.removeItem("nf-upnew");
     showVer();
   } catch { if (force) $("verState").textContent = "Non riesco a controllare adesso: verifica la connessione e riprova."; }
 }
@@ -835,6 +869,11 @@ $("bVer").addEventListener("click", async (e) => {
   await checkUpdate(true); b.disabled = false; b.textContent = "Controlla aggiornamenti";
 });
 // "Più tardi": l'avviso per questa versione torna il giorno dopo (resta comunque in Impostazioni)
+$("verDl").addEventListener("click", (e) => { if (LIVE && LIVE.build === LATEST) { e.preventDefault(); e.stopPropagation(); $("upNow").click(); } }, true);
+$("upNow").addEventListener("click", (e) => {
+  if (!LIVE) return; e.currentTarget.disabled = true; e.currentTarget.innerHTML = '<span class="spin" aria-hidden="true"></span>Aggiorno…';
+  UPD().set({ id: LIVE.id }).catch(() => { e.currentTarget.disabled = false; e.currentTarget.textContent = "Aggiorna ora"; toast("Aggiornamento non riuscito: riprova più tardi", null); });
+});
 $("upClose").addEventListener("click", () => { $("upbar").hidden = true; localStorage.setItem("nf-updismiss", `${LATEST || 0},${Date.now()}`); });
 
 

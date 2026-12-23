@@ -41,7 +41,7 @@
 </header>
 
 <div class="autoupd" id="autoUpd" role="status" hidden></div>
-<div class="upbar" id="upbar" hidden><div class="wrap"><span>È disponibile una nuova versione dell'app.</span><a class="btn sm pri" id="upLink" href="https://github.com/G1thub123-pippo/News-finder/releases/latest/download/news-finder.apk">Scarica e installa</a><button type="button" class="btn sm" id="upClose">Più tardi</button></div></div>
+<div class="upbar" id="upbar" hidden><div class="wrap"><span id="upTxt">È disponibile una nuova versione dell'app.</span><button type="button" class="btn sm pri" id="upNow" hidden>Aggiorna ora</button><a class="btn sm pri" id="upLink" href="https://github.com/G1thub123-pippo/News-finder/releases/latest/download/news-finder.apk">Scarica e installa</a><button type="button" class="btn sm" id="upClose">Più tardi</button></div></div>
 <main>
 <div id="vHome" class="wrap"><div class="topics" id="topics"></div></div>
 
@@ -101,7 +101,7 @@
 <li><strong>Fonti:</strong> notizie, video, articoli scientifici, trial clinici.</li><li><strong>Contesto:</strong> la descrizione libera (vedi capitolo 5).</li><li><strong>Elimina argomento</strong>.</li></ul></section>
 
 <section class="sbox" id="m-gen"><h2>8. Impostazioni generali</h2>
-<p>Dalla Home, pulsante <em>Impostazioni</em>: versione dell'app e <em>Controlla aggiornamenti</em>, lingua e dizionari, argomenti eliminati da ripristinare.</p></section>
+<p>Dalla Home, pulsante <em>Impostazioni</em>: versione dell'app e <em>Controlla aggiornamenti</em> (l'app si aggiorna da sola, basta toccare <em>Aggiorna ora</em>), lingua e dizionari, argomenti eliminati da ripristinare.</p></section>
 
 <section class="sbox" id="m-agg"><h2>9. Aggiornare l'app</h2>
 <ul><li>Le <strong>notizie</strong> si aggiornano da sole ogni mattina.</li>
@@ -127,7 +127,7 @@
 <p class="note" id="verState"></p>
 <div class="acts"><button type="button" class="btn" id="bVer">Controlla aggiornamenti</button><a class="btn pri" id="verDl" href="https://github.com/G1thub123-pippo/News-finder/releases/latest/download/news-finder.apk" hidden>Scarica la nuova versione</a></div>
 <p class="note">Componenti usati: modelli multilingual-e5-small (MIT) e OPUS-MT dell'Università di Helsinki (CC BY 4.0), Transformers.js (Apache 2.0), Capacitor (MIT). Notizie indicizzate anche tramite GDELT Project.</p>
-<p class="note">Le notizie si aggiornano da sole ogni mattina. Per le nuove funzioni dell'app invece si scarica la nuova versione e la si installa sopra la vecchia: argomenti e impostazioni restano.</p>
+<p class="note">Le notizie si aggiornano da sole ogni mattina. Anche l'app si aggiorna da dentro: quando esce una nuova versione la scarica da sola e ti basta toccare <em>Aggiorna ora</em> (o riaprirla). Solo raramente, se cambia la parte Android, serve scaricare e installare il file come la prima volta: argomenti e impostazioni restano.</p>
 </section>
 <section class="sbox">
 <h2>Lingua e traduttore</h2>
