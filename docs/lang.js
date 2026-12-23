@@ -31,23 +31,34 @@ const flags = () => { try { return JSON.parse(localStorage.getItem(DKEY) || "{}"
 export const hasDict = (p) => !!flags()[p];
 export const canTranslate = (src, tgt) => { const p = pathFor(src, tgt); return !!p && p.every(hasDict); };
 
-const loaded = {};
+// Il lavoro pesante (scaricare i dizionari e tradurre) gira in sottofondo, in tr-worker.js,
+// così lo schermo non si blocca mentre l'app traduce.
+let W = null, seq = 0;
+const waiting = new Map();
+function worker() {
+  if (W) return W;
+  W = new Worker(new URL("./tr-worker.js", import.meta.url), { type: "module" });
+  W.onmessage = ({ data }) => {
+    const w = waiting.get(data.id); if (!w) return;
+    if (data.progress) return w.onProgress?.(...data.progress);
+    if (data.step) return w.onStep?.(...data.step);
+    waiting.delete(data.id);
+    data.error ? w.reject(new Error(data.error)) : w.resolve(data);
+  };
+  W.onerror = (e) => { for (const w of waiting.values()) w.reject(new Error(e.message || "worker")); waiting.clear(); W = null; };
+  return W;
+}
+function call(msg, cb = {}) {
+  return new Promise((resolve, reject) => { const id = ++seq; waiting.set(id, { resolve, reject, ...cb }); worker().postMessage({ id, ...msg }); });
+}
+
 export async function loadDict(pair, onProgress) {
-  if (loaded[pair]) return loaded[pair];
-  const { pipeline } = await import(TJS);
-  const files = {};
-  loaded[pair] = await pipeline("translation", `Xenova/opus-mt-${pair}`, {
-    dtype: "q8",
-    progress_callback: (p) => {
-      if (p.status === "progress" && p.total) { files[p.file] = [p.loaded, p.total]; const v = Object.values(files); onProgress?.(v.reduce((a, b) => a + b[0], 0), v.reduce((a, b) => a + b[1], 0)); }
-    },
-  });
+  await call({ op: "load", pair }, { onProgress });
   const f = flags(); f[pair] = true; localStorage.setItem(DKEY, JSON.stringify(f));
-  return loaded[pair];
 }
 
 export async function removeDict(pair) {
-  delete loaded[pair];
+  try { await call({ op: "drop", pair }); } catch { /* niente da togliere */ }
   const f = flags(); delete f[pair]; localStorage.setItem(DKEY, JSON.stringify(f));
   try {
     for (const name of await caches.keys()) {
@@ -64,23 +75,7 @@ export async function translate(texts, src, tgt, onStep) {
   let cur = texts.slice();
   for (const pair of path) {
     if (!hasDict(pair)) throw Object.assign(new Error("manca il dizionario"), { pair });
-    const t = await loadDict(pair);
-    const out = [];
-    for (let i = 0; i < cur.length; i++) {
-      const s = cur[i];
-      if (!s || !s.trim()) { out.push(s); continue; }
-      // frasi lunghe: si traducono a pezzi per non perdere parti
-      const parts = s.length > 450 ? s.split(/(?<=[.!?])\s+/) : [s];
-      const res = [];
-      for (let k = 0; k < parts.length; k += 3) {
-        const chunk = parts.slice(k, k + 3).join(" ");
-        const r = await t(chunk, { max_new_tokens: 400 });
-        res.push(r[0]?.translation_text || chunk);
-      }
-      out.push(res.join(" "));
-      onStep?.(i + 1, cur.length);
-    }
-    cur = out;
+    cur = (await call({ op: "tr", pair, texts: cur }, { onStep })).out;
   }
   return cur;
 }
