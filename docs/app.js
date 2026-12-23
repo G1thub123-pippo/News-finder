@@ -363,6 +363,54 @@ function catOf(t, field) {
   return (rx.find(([, r]) => r.test(t)) || ["altro"])[0];
 }
 
+const UA = { "User-Agent": "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Mobile Safari/537.36", Accept: "text/html,application/xhtml+xml", "Accept-Language": "it,en;q=0.8" };
+async function preview(i) {
+  try {
+    const r = await fetch(i.url, { headers: UA });
+    if (!r.ok) return;
+    const html = await r.text();
+    const d = new DOMParser().parseFromString(html, "text/html");
+    const desc = (d.querySelector('meta[property="og:description"]')?.content || d.querySelector('meta[name="description"]')?.content || "").replace(/\s+/g, " ").trim();
+    const art = Lx.extractArticle(html);
+    let t = desc;
+    for (const p of art.paras.filter((p) => p.length > 80 && !/cookie|abbonati|subscribe|newsletter/i.test(p))) { if (t.length > 500) break; if (!t.includes(p.slice(0, 60))) t = (t + "\n\n" + p).trim(); }
+    if (t) { i.sum = t.slice(0, 900); i.you = "Notizia da una fonte autorevole. Tocca Leggi tutta la notizia per l'articolo completo."; }
+  } catch { /* il sito non si lascia leggere: resta il titolo */ }
+}
+// video: canali ufficiali del campo (indirizzo del canale ricordato sul telefono), tenuti solo se parlano dell'argomento
+const YTK = "nf-ytids";
+async function videosFor(ctx) {
+  const st = ctx.st, F = FLD(st);
+  const handles = F?.yt || [];
+  if (!handles.length) return;
+  const ids = JSON.parse(localStorage.getItem(YTK) || "{}");
+  const tt = topicTerms(st), have = new Set([...(ctx.doc?.videos || []), ...(st.vids || [])].map((v) => v.id));
+  const out = [];
+  for (const h of handles) {
+    try {
+      if (ids[h] === undefined) {
+        const page = await (await fetch(`https://www.youtube.com/@${h}`, { headers: UA })).text();
+        ids[h] = /"(?:externalId|channelId)":"(UC[\w-]{22})"/.exec(page)?.[1] || "";
+        localStorage.setItem(YTK, JSON.stringify(ids));
+      }
+      if (!ids[h]) continue;
+      const x = new DOMParser().parseFromString(await (await fetch(`https://www.youtube.com/feeds/videos.xml?channel_id=${ids[h]}`)).text(), "application/xml");
+      const by = x.querySelector("feed > title")?.textContent || h;
+      for (const e of x.getElementsByTagName("entry")) {
+        const vid = e.getElementsByTagName("yt:videoId")[0]?.textContent || e.querySelector("id")?.textContent.split(":").pop();
+        const title = e.querySelector("title")?.textContent || "", about = (e.getElementsByTagName("media:description")[0]?.textContent || "").replace(/\s+/g, " ").slice(0, 220);
+        const v = { id: "yt-" + vid, title_orig: title, title, by, date: (e.querySelector("published")?.textContent || "").slice(0, 10), kind: "Video", about, url: `https://www.youtube.com/watch?v=${vid}`, thumb: `https://i.ytimg.com/vi/${vid}/hqdefault.jpg`, found: true };
+        if (!vid || have.has(v.id) || !kwScore({ title, sum: about }, tt, st.field).n) continue;
+        have.add(v.id); out.push(v);
+      }
+    } catch (x) { console.warn("video", h, x); }
+  }
+  if (out.length && Lx.canTranslate("en", S.lang) && S.lang !== "en") {
+    try { const tr = await Lx.translate(out.map((v) => v.title_orig), Lx.detectLang(out.map((v) => v.title_orig).join(" ")), S.lang); out.forEach((v, k) => { v.title = tr[k] || v.title; }); } catch { /* resta il titolo originale */ }
+  }
+  st.vids = out.concat(st.vids || []).slice(0, 40);
+}
+
 // ricerca completa di un argomento: parole chiave in inglese, fonti, pulizia, traduzione
 async function refreshTopic(ctx, step = () => {}) {
   const st = ctx.st;
@@ -376,6 +424,14 @@ async function refreshTopic(ctx, step = () => {}) {
   const tt = topicTerms(st);
   if (tt.length) st.found = st.found.filter((i) => kwScore(i, tt, st.field).n > 0);
   st.found = res.out.concat(st.found).slice(0, 80);
+  // anteprima del testo: il telefono apre le pagine delle notizie nuove e ne prende l'inizio
+  const noSum = res.out.filter((i) => i.kind === "notizia" && !i.sum).slice(0, 15);
+  for (let k = 0; k < noSum.length; k++) {
+    step(`Leggo le notizie trovate: ${k + 1} di ${noSum.length}`);
+    await preview(noSum[k]);
+  }
+  // video dai canali ufficiali del campo
+  if (st.src.video !== false) { step("Cerco video dai canali ufficiali…"); try { await videosFor(ctx); } catch (x) { console.warn(x); } }
   // le notizie nuove arrivano già nella lingua scelta
   const toTr = res.out.filter((i) => needsTr(i) && Lx.canTranslate(langOf(i), S.lang));
   for (let k = 0; k < toTr.length; k++) {
@@ -423,6 +479,12 @@ async function autoRefresh() {
   autoRun = true;
   let tot = 0;
   try {
+    // ricerca completa: con il Wi-Fi scarica da solo il dizionario per leggere in italiano
+    const need = Lx.neededFor(S.lang).filter((p) => p.startsWith("en-") && !Lx.hasDict(p));
+    if (need.length && navigator.connection?.type === "wifi") {
+      $("autoUpd").hidden = false;
+      try { await Lx.loadDict(need[0], (l, t) => { $("autoUpd").innerHTML = SPIN + `Scarico il dizionario ${esc(Lx.pairName(need[0]))} (solo col Wi-Fi): ${Math.round(l / 1048576)} di ${Math.round(t / 1048576)} MB`; }); } catch (x) { console.warn(x); }
+    }
     for (let k = 0; k < todo.length; k++) {
       const { meta, st } = todo[k];
       $("autoUpd").hidden = false;
@@ -483,7 +545,7 @@ function kw() {
 
 function stats() {
   const { doc, st } = cur, p = allItems(doc, st);
-  const vids = st.src.video ? (doc?.videos || []).length : 0;
+  const vids = st.src.video ? (doc?.videos || []).length + (st.vids || []).length : 0;
   document.querySelector('.views [data-v="video"]').hidden = !st.src.video;
   $("stats").innerHTML = [[live(doc, st).filter((i) => !S.read.includes(i.id)).length, "notizie da leggere", "unread"], [vids, "video e podcast", "video"],
     [new Set(p.flatMap((i) => i.countries?.length ? i.countries : [i.country]).filter(Boolean)).size, "paesi", "country"], [p.filter((i) => S.arch.includes(i.id)).length, "in archivio", "arch"]]
@@ -543,7 +605,7 @@ function list() {
   if (view === "set") { kw(); ctx(); $("field").innerHTML = FIELD_KEYS.map((k) => `<option value="${k}" ${k === cur.st.field ? "selected" : ""}>${esc(FIELDS[k].label)}</option>`).join("") + `<option value="" ${!FIELDS[cur.st.field] ? "selected" : ""}>Altro / generale</option>`; $("minPct").value = cur.st.minPct || 0; $("minPctV").textContent = (cur.st.minPct || 0) + "%"; $("desc").value = cur.st.desc || ""; document.querySelectorAll("[data-src]").forEach((c) => { c.checked = cur.st.src[c.dataset.src] !== false; }); return; }
   const { doc, st } = cur;
   if (view === "video") {
-    const vids = (st.src.video ? doc?.videos || [] : []).slice().sort((a, b) => String(b.date).localeCompare(a.date));
+    const vids = (st.src.video ? (doc?.videos || []).concat((st.vids || []).filter((v) => !(doc?.videos || []).some((x) => x.id === v.id))) : []).slice().sort((a, b) => String(b.date).localeCompare(a.date));
     $("list").innerHTML = vids.length ? `<div class="vids">${vids.map((v) => `<a class="vid" href="${esc(v.url)}" target="_blank" rel="noopener" style="text-decoration:none;color:inherit">
 <div class="thumb">${okUrl(v.thumb) ? `<img src="${esc(v.thumb)}" alt="" loading="lazy">` : ""}<svg viewBox="0 0 56 56" aria-hidden="true"><circle cx="28" cy="28" r="27" fill="#ff5a36"/><path d="M23 18v20l16-10z" fill="#fff"/></svg><span>${esc(v.kind || "Video")}</span></div>
 <div class="b"><div class="meta">${esc(v.by)} · ${esc(v.when) || fmt(v.date)}</div><h3>${esc(v.title || v.title_orig)}</h3>${v.about ? `<p class="note" style="margin:0">${esc(v.about)}</p>` : ""}</div></a>`).join("")}</div><p class="note">I video si aprono sul sito che li pubblica.</p>`
