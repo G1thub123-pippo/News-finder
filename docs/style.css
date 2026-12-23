@@ -162,3 +162,4 @@ textarea{width:100%;font:16px/1.5 Inter,sans-serif;padding:12px;border-radius:10
 .sumtxt{white-space:pre-line}
 .manual{display:grid;gap:16px;padding-block:20px}.manual h2{margin-top:0}.manual li{margin:6px 0}.toc ol{margin:8px 0 0;padding-left:22px}.toc a{color:var(--acc)}
 .sharebox{display:flex;gap:8px;flex-wrap:wrap;width:100%;padding:10px;border:1px dashed var(--line,#d5d9e0);border-radius:12px;margin-top:4px}
+.autoupd{background:#eef1fb;color:#1b2f7a;font-size:14px;padding:8px 16px;text-align:center}

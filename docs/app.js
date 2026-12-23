@@ -48,8 +48,8 @@ const KIND = { studio: "studi", trial: "trial", notizia: "notizie" };
 const defaultSources = (meta) => meta?.sources ? { ...meta.sources } : { notizie: true, video: true, studi: !!meta?.medical, trial: !!meta?.medical };
 const COUNTRY = { Italy: "Italia", "United States": "Stati Uniti", "United Kingdom": "Regno Unito", France: "Francia", Germany: "Germania", Spain: "Spagna", Switzerland: "Svizzera", Japan: "Giappone", Canada: "Canada", Australia: "Australia", China: "Cina", India: "India" };
 let TRUSTED = null;
-const FLD = () => FIELDS[cur?.st?.field] || null;
-const inField = (d) => { d = (d || "").toLowerCase().replace(/^www\./, ""); return (FLD()?.domains || []).some((t) => d === t || d.endsWith("." + t)); };
+const FLD = (st) => FIELDS[st?.field] || null;
+const inField = (d, st) => { d = (d || "").toLowerCase().replace(/^www\./, ""); return (FLD(st)?.domains || []).some((t) => d === t || d.endsWith("." + t)); };
 const trusted = (d) => { d = (d || "").toLowerCase().replace(/^www\./, ""); return (TRUSTED || []).some((t) => d === t || d.endsWith("." + t)); };
 
 function tState(id, meta) {
@@ -59,6 +59,7 @@ function tState(id, meta) {
   st.desc ??= "";
   st.found ??= [];
   st.field ??= fieldOf(meta);
+  st.name ??= meta?.name || "";
   return st;
 }
 
@@ -114,11 +115,11 @@ function hasTerm(text, k) {
   const ws = nrm(k).split(/[^a-z0-9]+/).filter((w) => w.length >= 3).map((w) => (w.length > 3 ? w.replace(/s$/, "") : w)).map((w) => (w.length > 5 ? w.slice(0, Math.max(5, w.length - 3)) : w));
   return ws.length > 0 && ws.every((w) => text.includes(w));
 }
-const topicTerms = (st) => [...new Set([...(st.kw || []), ...(st.kwEn || []), cur?.meta?.name].filter(Boolean))];
-function kwScore(it, terms) {
+const topicTerms = (st) => [...new Set([...(st.kw || []), ...(st.kwEn || []), st.name].filter(Boolean))];
+function kwScore(it, terms, field) {
   const t = nrm((it.title_orig || "") + " " + it.title), b = nrm([it.sum, it.sum_orig, (it.tags || []).join(" ")].join(" "));
   const tm = terms.filter((k) => hasTerm(t, k)).length, bm = terms.filter((k) => !hasTerm(t, k) && hasTerm(b, k)).length;
-  const fc = FIELDS[cur?.st?.field]?.ctx, ctxHit = fc && tm + bm > 0 && [...fc.it, ...fc.en].some((w) => hasTerm(t + " " + b, w));
+  const fc = FIELDS[field]?.ctx, ctxHit = fc && tm + bm > 0 && [...fc.it, ...fc.en].some((w) => hasTerm(t + " " + b, w));
   return { k: Math.min(1, 0.5 * tm + 0.25 * bm + (ctxHit ? 0.15 : 0)), n: tm + bm };
 }
 const clamp01 = (x) => Math.max(0, Math.min(1, x));
@@ -132,7 +133,7 @@ function rank(doc, st) {
   const terms = topicTerms(st);
   // percentuale di pertinenza: significato (se il motore ha letto il contesto) + parole chiave presenti
   const raw = items.map((it) => {
-    const v = vecOf(it), hits = kwHits(it, st.kw), ks = kwScore(it, terms);
+    const v = vecOf(it), hits = kwHits(it, st.kw), ks = kwScore(it, terms, st.field);
     let sem = null, best = -1, bs = -1;
     if (q && v) {
       const s0 = dot(q, v);
@@ -253,8 +254,8 @@ async function ensureVectors() {
 }
 
 // ---------------------------------------------------------------- ricerca dal telefono
-async function liveSearch() {
-  const st = cur.st, meta = cur.meta;
+async function liveSearch(ctx) {
+  const st = ctx.st, meta = ctx.meta;
   const terms = (st.kw.length ? st.kw : [meta.name]).slice(0, 8);
   const ip = st.interp || { it: [], en: [] };
   const used = [...new Set([...ip.it, ...ip.en])];
@@ -263,7 +264,7 @@ async function liveSearch() {
   const tail = ` AND SRC:MED AND FIRST_PDATE:[${since} TO ${new Date().toISOString().slice(0, 10)}]`;
   const q = qt(terms) + tail;
   const qCtx = ip.en.length ? qt(terms) + " AND " + qt(ip.en) + tail : null;
-  const known = new Set(allItems(cur.doc, st).map((i) => i.id));
+  const known = new Set(allItems(ctx.doc, st).map((i) => i.id));
   const out = [];
   const errors = [];
   if (st.src.notizie) {
@@ -272,31 +273,31 @@ async function liveSearch() {
       if (!TRUSTED) TRUSTED = (await getData("sources.json")).trusted_news_domains;
       const gt = topicTerms(st).filter((t) => t.length > 3).slice(0, 10);
       const orq = (a) => "(" + a.map((t) => `"${t.replace(/"/g, "")}"`).join(" OR ") + ")";
-      const F0 = FLD(), anchors = F0 ? [...F0.ctx.it, ...F0.ctx.en].filter((t) => t.length > 2).slice(0, 12) : [];
+      const F0 = FLD(st), anchors = F0 ? [...F0.ctx.it, ...F0.ctx.en].filter((t) => t.length > 2).slice(0, 12) : [];
       const gd = async (qq) => (await (await fetch("https://api.gdeltproject.org/api/v2/doc/doc?" + new URLSearchParams({ query: qq + " (sourcelang:italian OR sourcelang:english)", mode: "artlist", format: "json", maxrecords: "75", timespan: "3months", sort: "datedesc" }))).json()).articles || [];
       // prima si cerca dentro il campo scelto (parole chiave + parole del settore), poi, se trova poco, solo con le parole chiave
       let arts = await gd(orq(gt) + (anchors.length ? " " + orq(anchors) : ""));
-      if (anchors.length && arts.filter((a) => trusted(a.domain) || inField(a.domain)).length < 3) {
+      if (anchors.length && arts.filter((a) => trusted(a.domain) || inField(a.domain, st)).length < 3) {
         $("bStep").textContent = "Allargo un po' la ricerca…";
         await new Promise((r) => setTimeout(r, 5500)); // il servizio accetta una richiesta ogni 5 secondi
         try { arts = arts.concat(await gd(orq(gt))); } catch { /* tengo quello che ho */ }
       }
       for (const a of arts) {
-        if (!(trusted(a.domain) || inField(a.domain)) || !okUrl(a.url)) continue;
+        if (!(trusted(a.domain) || inField(a.domain, st)) || !okUrl(a.url)) continue;
         const id = "news-" + a.title.toLowerCase().replace(/[^a-z0-9]+/g, "-").slice(0, 70);
         if (known.has(id) || out.some((o) => o.id === id)) continue;
         const d = /^(\d{4})(\d{2})(\d{2})/.exec(a.seendate || "");
         const c = COUNTRY[a.sourcecountry] || a.sourcecountry || "";
-        out.push({ id, kind: "notizia", found: true, date: d ? `${d[1]}-${d[2]}-${d[3]}` : "", cat: catOf(a.title.toLowerCase()), ev: "n", country: c, countries: c ? [c] : [],
+        out.push({ id, kind: "notizia", found: true, date: d ? `${d[1]}-${d[2]}-${d[3]}` : "", cat: catOf(a.title.toLowerCase(), st.field), ev: "n", country: c, countries: c ? [c] : [],
           title: a.title, sum: "", lang: a.language === "Italian" ? "it" : "en", you: "Notizia da una fonte autorevole. Apri il sito per leggere tutti i dettagli.",
           url: a.url, site: a.domain, orig: a.domain, people: [], refs: [], contacts: [], tags: [] });
       }
     } catch (e) { errors.push("notizie"); console.warn(e); }
   }
-  const studyKind = FLD() ? FLD().studi : "pmc";
+  const studyKind = FLD(st) ? FLD(st).studi : "pmc";
   if (st.src.studi && studyKind === "arxiv") { $("bStep").textContent = "Cerco tra gli articoli scientifici (arXiv)…";
     try {
-      const F1 = FLD(), tq = [...new Set([...(st.kwEn || []), ...st.kw])].slice(0, 6).map((t) => `all:"${t.replace(/"/g, "")}"`).join(" OR ");
+      const F1 = FLD(st), tq = [...new Set([...(st.kwEn || []), ...st.kw])].slice(0, 6).map((t) => `all:"${t.replace(/"/g, "")}"`).join(" OR ");
       const sq = `(${tq})` + (F1.arxivCat && F1.arxivCat.includes(".") ? ` AND cat:${F1.arxivCat}` : "");
       const r = await fetch("https://export.arxiv.org/api/query?" + new URLSearchParams({ search_query: sq, sortBy: "submittedDate", sortOrder: "descending", max_results: "20" }));
       const x = new DOMParser().parseFromString(await r.text(), "application/xml");
@@ -305,7 +306,7 @@ async function liveSearch() {
         const aid = g("id"), id = "arxiv-" + aid.split("/abs/").pop();
         if (!aid || known.has(id)) continue;
         const abs = g("summary");
-        out.push({ id, kind: "studio", found: true, date: g("published").slice(0, 10), cat: catOf((g("title") + " " + abs).toLowerCase()), ev: "r", country: "", countries: [],
+        out.push({ id, kind: "studio", found: true, date: g("published").slice(0, 10), cat: catOf((g("title") + " " + abs).toLowerCase(), st.field), ev: "r", country: "", countries: [],
           title: g("title"), sum: abs.slice(0, 420) + (abs.length > 420 ? "…" : ""), lang: "en", you: "Articolo scientifico appena pubblicato su arXiv (non ancora revisionato da altri esperti).",
           url: aid.replace(/^http:/, "https:"), site: "arXiv", orig: "arXiv", people: [...e.getElementsByTagName("author")].slice(0, 4).map((a) => a.textContent.trim()), refs: [], contacts: [], tags: [] });
       }
@@ -324,7 +325,7 @@ async function liveSearch() {
       const low = (x.title + " " + x.abstractText).toLowerCase();
       const ev = /review|meta-analysis/.test(pt) ? "r" : /\b(mice|mouse|rats?|murine|in vitro|organoids?)\b/.test(low) && !mesh.includes("Humans") ? "c" : "b";
       const abs = x.abstractText.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
-      out.push({ id, kind: "studio", found: true, date: (x.firstPublicationDate || "").slice(0, 10), cat: catOf(low), ev, country: "", countries: [],
+      out.push({ id, kind: "studio", found: true, date: (x.firstPublicationDate || "").slice(0, 10), cat: catOf(low, st.field), ev, country: "", countries: [],
         title: x.title.replace(/<[^>]+>/g, "").replace(/\.$/, ""), sum: abs.slice(0, 420) + (abs.length > 420 ? "…" : ""), lang: "en",
         you: "Trovato ora dal telefono: titolo e sintesi sono in inglese. La ricerca di domani mattina lo tradurrà in italiano.",
         url: x.doi ? "https://doi.org/" + x.doi : `https://europepmc.org/article/MED/${x.id}`, site: "Articolo scientifico", orig: x.journalInfo?.journal?.title || "",
@@ -332,7 +333,7 @@ async function liveSearch() {
     }
   } catch (e) { errors.push("articoli"); console.warn(e); }
   }
-  if (st.src.trial && (!FLD() || FLD().trial)) { $("bStep").textContent = "Cerco trial clinici aperti…";
+  if (st.src.trial && (!FLD(st) || FLD(st).trial)) { $("bStep").textContent = "Cerco trial clinici aperti…";
   try {
     const cond = meta.trial_condition || terms[0];
     const r = await fetch("https://clinicaltrials.gov/api/v2/studies?" + new URLSearchParams({ "query.term": (ip.en.length ? ip.en.slice(0, 4) : terms.slice(0, 4)).join(" OR "), ...(meta.trial_condition ? { "query.cond": cond } : {}), "filter.overallStatus": "RECRUITING,NOT_YET_RECRUITING", sort: "LastUpdatePostDate:desc", pageSize: "15", format: "json" }));
@@ -352,38 +353,46 @@ async function liveSearch() {
   }
   // scarta i risultati che non contengono nessuna parola chiave dell'argomento
   const tt = topicTerms(st), n0 = out.length;
-  const kept = tt.length ? out.filter((i) => kwScore(i, tt).n > 0) : out;
+  const kept = tt.length ? out.filter((i) => kwScore(i, tt, st.field).n > 0) : out;
   return { out: kept, errors, used, dropped: n0 - kept.length };
 }
-function catOf(t) {
-  const fc = catFor(cur?.st?.field, t);
+function catOf(t, field) {
+  const fc = catFor(field, t);
   if (fc) return fc;
   const rx = [["bci", /brain[- ]computer|\bbci\b|neuroprosthe/], ["stim", /stimulat|neuromodulat|epidural|transcutaneous/], ["exo", /exoskelet|robot/], ["cell", /stem cell|ipsc|cell therap|transplant/], ["drug", /antibod|drug|molecul|peptide|inhibitor|hydrogel|scaffold/], ["riab", /rehabilit|training|exercise|gait/]];
   return (rx.find(([, r]) => r.test(t)) || ["altro"])[0];
 }
 
+// ricerca completa di un argomento: parole chiave in inglese, fonti, pulizia, traduzione
+async function refreshTopic(ctx, step = () => {}) {
+  const st = ctx.st;
+  const key = st.kw.join("|");
+  if (st.kwEnKey !== key && st.kw.length && Lx.canTranslate("it", "en")) {
+    step("Traduco le parole chiave in inglese…");
+    try { st.kwEn = (await Lx.translate(st.kw, "it", "en")).map((x) => x.replace(/[.!?]+$/, "").trim()).filter((x) => x && x.length < 60); st.kwEnKey = key; } catch (x) { console.warn(x); }
+  }
+  const res = await liveSearch(ctx);
+  // toglie anche le notizie fuori tema trovate nelle ricerche precedenti
+  const tt = topicTerms(st);
+  if (tt.length) st.found = st.found.filter((i) => kwScore(i, tt, st.field).n > 0);
+  st.found = res.out.concat(st.found).slice(0, 80);
+  // le notizie nuove arrivano già nella lingua scelta
+  const toTr = res.out.filter((i) => needsTr(i) && Lx.canTranslate(langOf(i), S.lang));
+  for (let k = 0; k < toTr.length; k++) {
+    step(`Traduco le notizie trovate: ${k + 1} di ${toTr.length}`);
+    try { await translateItem(toTr[k]); } catch (x) { console.warn(x); break; }
+  }
+  st.lastRun = new Date().toISOString(); st.lastNew = res.out.length;
+  save();
+  return res;
+}
+
 async function searchNow() {
   if (busy || !cur) return;
+  if (autoRun) { $("aiState").textContent = "Sto già aggiornando da solo i tuoi argomenti: riprova fra qualche secondo."; return; }
   setBusy(true, "Ricerca in corso: può volerci qualche secondo", "se");
   try {
-    const st = cur.st;
-    // parole chiave anche in inglese, per cercare nelle fonti internazionali
-    const key = st.kw.join("|");
-    if (st.kwEnKey !== key && st.kw.length && Lx.canTranslate("it", "en")) {
-      $("bStep").textContent = "Traduco le parole chiave in inglese…";
-      try { st.kwEn = (await Lx.translate(st.kw, "it", "en")).map((x) => x.replace(/[.!?]+$/, "").trim()).filter((x) => x && x.length < 60); st.kwEnKey = key; } catch (x) { console.warn(x); }
-    }
-    const { out, errors, used, dropped } = await liveSearch();
-    // toglie anche le notizie fuori tema trovate nelle ricerche precedenti
-    const tt = topicTerms(st);
-    if (tt.length) st.found = st.found.filter((i) => kwScore(i, tt).n > 0);
-    st.found = out.concat(st.found).slice(0, 80);
-    // le notizie nuove arrivano già nella lingua scelta
-    const toTr = out.filter((i) => needsTr(i) && Lx.canTranslate(langOf(i), S.lang));
-    for (let k = 0; k < toTr.length; k++) {
-      $("bStep").textContent = `Traduco le notizie trovate: ${k + 1} di ${toTr.length}`;
-      try { await translateItem(toTr[k]); } catch (x) { console.warn(x); break; }
-    }
+    const { out, errors, used, dropped } = await refreshTopic(cur, (m) => { $("bStep").textContent = m; });
     const noDict = out.some((i) => needsTr(i));
     if (cur.st.qv && out.length) {
       $("bStep").textContent = "Collego le notizie al tuo contesto…";
@@ -397,6 +406,34 @@ async function searchNow() {
   } catch (e) {
     console.error(e);
     setBusy(false, "La ricerca non è riuscita. Riprova tra poco.");
+  }
+}
+
+// ogni giorno, alla prima apertura dell'app (dalle 5 in poi), aggiorna da sola gli argomenti creati sul telefono.
+// Restano sul telefono: non vengono mandati a nessun server.
+let autoRun = false;
+async function autoRefresh() {
+  if (autoRun || busy || !navigator.onLine) return;
+  const now = new Date(), today = now.toLocaleDateString("sv");
+  if (now.getHours() < 5) return;
+  const todo = S.local.map((m) => ({ meta: m, st: tState(m.id, m) })).filter(({ st }) => (st.kw.length || st.name) && (!st.lastRun || new Date(st.lastRun).toLocaleDateString("sv") !== today));
+  if (!todo.length) return;
+  autoRun = true;
+  let tot = 0;
+  try {
+    for (let k = 0; k < todo.length; k++) {
+      const { meta, st } = todo[k];
+      $("autoUpd").hidden = false;
+      $("autoUpd").innerHTML = SPIN + `Aggiorno i tuoi argomenti: ${esc(meta.name)} (${k + 1} di ${todo.length})`;
+      try { tot += (await refreshTopic({ meta, doc: null, st })).out.length; } catch (x) { console.warn(x); }
+      if (cur?.meta?.id === meta.id) { rank(cur.doc, cur.st); render(); }
+      if (k < todo.length - 1) await new Promise((r) => setTimeout(r, 6000)); // il servizio delle notizie accetta una richiesta ogni 5 secondi
+    }
+  } finally {
+    autoRun = false;
+    $("autoUpd").hidden = true;
+    if (!cur && $("vHome") && !$("vHome").hidden) home();
+    toast(tot ? `Aggiornati i tuoi argomenti: ${tot} ${tot === 1 ? "nuova notizia" : "nuove notizie"}` : "I tuoi argomenti sono aggiornati: nessuna novità", null);
   }
 }
 
@@ -428,9 +465,9 @@ function home() {
 <h2>${esc(t.name)}</h2>
 ${st.desc ? `<div class="note">${esc(st.desc.length > 140 ? st.desc.slice(0, 140) + "…" : st.desc)}</div>` : ""}
 <div class="kws">${esc(st.kw.join(" · ") || "Nessuna parola chiave")}</div>
-<div class="note">${t.latest ? "Ultima novità: " + fmt(t.latest) : t.server ? "" : "Premi Cerca novità adesso per trovare le prime notizie"}</div></a>`;
+<div class="note">${t.latest ? "Ultima novità: " + fmt(t.latest) : t.server ? "" : st.lastRun ? `Aggiornato ${new Date(st.lastRun).toLocaleString("it-IT", { day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" })}${st.lastNew ? ` · ${st.lastNew} ${st.lastNew === 1 ? "nuova" : "nuove"}` : ""}` : "Si aggiorna da solo ogni giorno all'apertura dell'app"}</div></a>`;
   }).join("") + `<div class="topic add"><h2>Nuovo argomento</h2><form id="newT"><input id="ntName" placeholder="Nome, es. Sclerosi multipla" aria-label="Nome dell'argomento" required><textarea id="ntDesc" rows="3" placeholder="Descrivi la situazione e cosa cerchi" aria-label="Descrizione"></textarea><input id="ntKw" placeholder="Parole chiave separate da virgola (meglio anche in inglese)" aria-label="Parole chiave"><label class="note" for="ntType">Campo</label><select id="ntType" aria-label="Campo dell'argomento" required><option value="">Scegli il campo…</option>${FIELD_KEYS.map((k) => `<option value="${k}">${esc(FIELDS[k].label)}</option>`).join("")}<option value="altro">Altro / generale</option></select><button class="btn pri" type="submit">Crea argomento</button></form>
-<p class="note">Un argomento tuo si aggiorna quando premi Cerca novità adesso. Per la ricerca automatica di ogni mattina chiedi a chi gestisce l'app di aggiungerlo.</p></div>`;
+<p class="note">I tuoi argomenti si aggiornano da soli ogni giorno, la prima volta che apri l'app, e restano solo su questo telefono. Puoi sempre premere Cerca novità adesso.</p></div>`;
 }
 
 function kw() {
@@ -722,7 +759,7 @@ async function checkUpdate(force) {
   } catch { if (force) $("verState").textContent = "Non riesco a controllare adesso: verifica la connessione e riprova."; }
 }
 // l'app Android resta aperta in sottofondo: ricontrolla ogni volta che torna in primo piano
-document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") checkUpdate(); });
+document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") { checkUpdate(); setTimeout(autoRefresh, 1500); } });
 $("bVer").addEventListener("click", async (e) => {
   const b = e.currentTarget; b.disabled = true; b.innerHTML = '<span class="spin" aria-hidden="true"></span>Controllo…';
   await checkUpdate(true); b.disabled = false; b.textContent = "Controlla aggiornamenti";
@@ -841,7 +878,7 @@ function closeReader() { rdAbort++; $("reader").hidden = true; document.body.sty
 $("rdClose").addEventListener("click", closeReader);
 addEventListener("keydown", (e) => { if (e.key === "Escape" && !$("reader").hidden) closeReader(); });
 
-(async () => { await loadIndex(); route(); checkUpdate(); })();
+(async () => { await loadIndex(); route(); checkUpdate(); setTimeout(autoRefresh, 1500); })();
 
 $("trAll").addEventListener("click", translateAll);
 $("origAll").addEventListener("click", () => {
