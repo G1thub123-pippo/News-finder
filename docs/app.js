@@ -439,7 +439,7 @@ async function refreshTopic(ctx, step = () => {}) {
     try { await translateItem(toTr[k]); } catch (x) { console.warn(x); break; }
   }
   st.lastRun = new Date().toISOString(); st.lastNew = res.out.length;
-  save();
+  save(); updLabel();
   return res;
 }
 
@@ -506,10 +506,14 @@ async function autoRefresh() {
 // ---------------------------------------------------------------- data
 async function loadIndex() {
   try { INDEX = await getData("index.json"); } catch { INDEX = []; }
-  const last = INDEX.map((t) => t.updated).filter(Boolean).sort().pop();
-  const when = last ? new Date(last).toLocaleString("it-IT", { day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" }) : "";
+  updLabel();
+}
+// data dell'ultima ricerca: la più recente tra quella del mattino (GitHub) e quelle fatte dal telefono
+function updLabel() {
+  const ts = INDEX.map((t) => t.updated).concat(Object.values(S.topics).map((t) => t.lastRun)).filter(Boolean).map((d) => new Date(d).getTime()).filter((x) => !isNaN(x));
+  const when = ts.length ? new Date(Math.max(...ts)).toLocaleString("it-IT", { day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" }) : "";
   $("upd").textContent = when ? "Ultima ricerca: " + when : "";
-  $("fUpd").textContent = when ? `La ricerca automatica gira ogni mattina. Ultimo aggiornamento: ${when}.` : "";
+  $("fUpd").textContent = when ? `Le notizie si aggiornano ogni giorno. Ultimo aggiornamento: ${when}.` : "";
 }
 async function loadDoc(id) {
   if (DOCS[id]) return DOCS[id];
