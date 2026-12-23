@@ -416,7 +416,9 @@ async function autoRefresh() {
   if (autoRun || busy || !navigator.onLine) return;
   const now = new Date(), today = now.toLocaleDateString("sv");
   if (now.getHours() < 5) return;
-  const todo = S.local.map((m) => ({ meta: m, st: tState(m.id, m) })).filter(({ st }) => (st.kw.length || st.name) && (!st.lastRun || new Date(st.lastRun).toLocaleDateString("sv") !== today));
+  // tutti gli argomenti: quelli creati sul telefono e quelli della ricerca automatica (es. Lesione spinale)
+  const all = INDEX.filter((t) => !S.hidden.includes(t.id)).concat(S.local);
+  const todo = all.map((m) => ({ meta: m, st: tState(m.id, m) })).filter(({ st }) => (st.kw.length || st.name) && (!st.lastRun || new Date(st.lastRun).toLocaleDateString("sv") !== today));
   if (!todo.length) return;
   autoRun = true;
   let tot = 0;
@@ -425,7 +427,9 @@ async function autoRefresh() {
       const { meta, st } = todo[k];
       $("autoUpd").hidden = false;
       $("autoUpd").innerHTML = SPIN + `Aggiorno i tuoi argomenti: ${esc(meta.name)} (${k + 1} di ${todo.length})`;
-      try { tot += (await refreshTopic({ meta, doc: null, st })).out.length; } catch (x) { console.warn(x); }
+      let doc = null;
+      if (INDEX.some((t) => t.id === meta.id)) { try { doc = await loadDoc(meta.id); } catch { /* senza i dati del mattino cerco lo stesso */ } }
+      try { tot += (await refreshTopic({ meta: { ...meta, ...(doc?.topic || {}) }, doc, st })).out.length; } catch (x) { console.warn(x); }
       if (cur?.meta?.id === meta.id) { rank(cur.doc, cur.st); render(); }
       if (k < todo.length - 1) await new Promise((r) => setTimeout(r, 6000)); // il servizio delle notizie accetta una richiesta ogni 5 secondi
     }
@@ -465,7 +469,7 @@ function home() {
 <h2>${esc(t.name)}</h2>
 ${st.desc ? `<div class="note">${esc(st.desc.length > 140 ? st.desc.slice(0, 140) + "…" : st.desc)}</div>` : ""}
 <div class="kws">${esc(st.kw.join(" · ") || "Nessuna parola chiave")}</div>
-<div class="note">${t.latest ? "Ultima novità: " + fmt(t.latest) : t.server ? "" : st.lastRun ? `Aggiornato ${new Date(st.lastRun).toLocaleString("it-IT", { day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" })}${st.lastNew ? ` · ${st.lastNew} ${st.lastNew === 1 ? "nuova" : "nuove"}` : ""}` : "Si aggiorna da solo ogni giorno all'apertura dell'app"}</div></a>`;
+<div class="note">${st.lastRun ? `Aggiornato ${new Date(st.lastRun).toLocaleString("it-IT", { day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" })}${st.lastNew ? ` · ${st.lastNew} ${st.lastNew === 1 ? "nuova" : "nuove"}` : ""}` : t.latest ? "Ultima novità: " + fmt(t.latest) : t.server ? "" : st.lastRun ? `Aggiornato ${new Date(st.lastRun).toLocaleString("it-IT", { day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" })}${st.lastNew ? ` · ${st.lastNew} ${st.lastNew === 1 ? "nuova" : "nuove"}` : ""}` : "Si aggiorna da solo ogni giorno all'apertura dell'app"}</div></a>`;
   }).join("") + `<div class="topic add"><h2>Nuovo argomento</h2><form id="newT"><input id="ntName" placeholder="Nome, es. Sclerosi multipla" aria-label="Nome dell'argomento" required><textarea id="ntDesc" rows="3" placeholder="Descrivi la situazione e cosa cerchi" aria-label="Descrizione"></textarea><input id="ntKw" placeholder="Parole chiave separate da virgola (meglio anche in inglese)" aria-label="Parole chiave"><label class="note" for="ntType">Campo</label><select id="ntType" aria-label="Campo dell'argomento" required><option value="">Scegli il campo…</option>${FIELD_KEYS.map((k) => `<option value="${k}">${esc(FIELDS[k].label)}</option>`).join("")}<option value="altro">Altro / generale</option></select><button class="btn pri" type="submit">Crea argomento</button></form>
 <p class="note">I tuoi argomenti si aggiornano da soli ogni giorno, la prima volta che apri l'app, e restano solo su questo telefono. Puoi sempre premere Cerca novità adesso.</p></div>`;
 }
